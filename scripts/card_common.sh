@@ -2,7 +2,7 @@
 # Copies the card sources outside the repository so the Windows checkout is never
 # touched by node_modules, then installs the locked dependencies there.
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BUILD="$HOME/.cache/wsl-builds/roborock-clean-history"
+BUILD="$HOME/.cache/wsl-builds/roborock-dashboard"
 BUNDLE_REL="custom_components/roborock_dashboard/frontend/roborock-dashboard-card.js"
 export PATH="$HOME/.local/bin:$PATH"
 

@@ -5,7 +5,7 @@
 # requirements_test.txt into the existing venv, e.g. after changing the pins.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export UV_PROJECT_ENVIRONMENT="$HOME/.venvs/roborock-clean-history"
+export UV_PROJECT_ENVIRONMENT="$HOME/.venvs/roborock-dashboard"
 VENV="$UV_PROJECT_ENVIRONMENT"
 PYTHON_VERSION="${PYTHON_VERSION:-3.14}"
 if [ ! -x "$VENV/bin/python" ]; then
