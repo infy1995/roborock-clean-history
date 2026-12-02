@@ -38,3 +38,6 @@ desktop.ini
 # Local tooling (never published)
 .claude/
 .superpowers/
+
+# Built card bundle (CI builds it, releases ship it)
+custom_components/roborock_clean_history/frontend/

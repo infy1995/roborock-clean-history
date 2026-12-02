@@ -26,3 +26,7 @@ dependencies.
 The test environment uses Python 3.14 (the latest `pytest-homeassistant-custom-component`
 release installs and runs on it, so no older interpreter had to be pinned). Override
 with `PYTHON_VERSION` if needed.
+
+The card bundle is not committed; run `scripts/wsl_card.sh` to build it before
+copying the integration into Home Assistant. Without it the integration still
+loads, but the dashboard card is missing.
