@@ -42,7 +42,8 @@ def test_unsupported_error_is_a_plain_exception() -> None:
 
 
 def test_protocol_declares_the_stage_two_members() -> None:
-    assert {"supports_history", "supports_live"} <= set(CleanDataSource.__annotations__)
+    assert isinstance(CleanDataSource.supports_history, property)
+    assert isinstance(CleanDataSource.supports_live, property)
     assert callable(CleanDataSource.live_timeline)
 
 

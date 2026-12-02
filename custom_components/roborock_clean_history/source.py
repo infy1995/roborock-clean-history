@@ -22,8 +22,15 @@ class CleanDataSource(Protocol):
     ``record_map(record_id)``; they are not part of this stage.
     """
 
-    supports_history: bool
-    supports_live: bool
+    @property
+    def supports_history(self) -> bool:
+        """Whether past cleans can be read."""
+        ...
+
+    @property
+    def supports_live(self) -> bool:
+        """Whether the live timeline of a running clean can be read."""
+        ...
 
     async def live_timeline(self, current: CleanTimeline | None) -> CleanTimeline:
         """Return the live timeline updated from ``current`` (incremental)."""
