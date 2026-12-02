@@ -11,6 +11,7 @@ from homeassistant.components.roborock.coordinator import (
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -427,3 +428,71 @@ def test_yaml_configuration_is_reported_as_unsupported(
     config = {DOMAIN: {}}
     assert CONFIG_SCHEMA(config) == config
     assert "does not support YAML setup" in caplog.text
+
+
+def _our_entities(hass: HomeAssistant, entry: MockConfigEntry) -> list[str]:
+    return sorted(
+        e.unique_id
+        for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    )
+
+
+def _entities_of(duid: str) -> list[str]:
+    return sorted(
+        f"{DOMAIN}_{duid}_{key}"
+        for key in ("clean_timeline", "last_clean_event", "live_timeline_events")
+    )
+
+
+async def test_entities_added_for_manager_attached_later(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry([_coordinator("a")])
+    entry = await _setup_ours(hass)
+    assert _our_entities(hass, entry) == _entities_of("a")
+
+    _announce(hass, core_entry, _coordinator("b"))
+    await hass.async_block_till_done()
+    assert _our_entities(hass, entry) == sorted(_entities_of("a") + _entities_of("b"))
+
+    # Announcing a manager again (or an old one) adds nothing.
+    for manager in entry.runtime_data:
+        async_dispatcher_send(hass, f"{DOMAIN}_manager_added_{entry.entry_id}", manager)
+    await hass.async_block_till_done()
+    assert _our_entities(hass, entry) == sorted(_entities_of("a") + _entities_of("b"))
+
+
+async def test_entities_added_when_the_first_vacuum_comes_late(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry([])
+    entry = await _setup_ours(hass)
+    assert _our_entities(hass, entry) == []
+
+    _announce(hass, core_entry, _coordinator("a"))
+    await hass.async_block_till_done()
+    assert _our_entities(hass, entry) == _entities_of("a")
+
+
+async def test_reload_adds_the_entities_again_without_duplicates(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    make_roborock_entry([_coordinator("a")])
+    entry = await _setup_ours(hass)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert _our_entities(hass, entry) == _entities_of("a")
+    assert hass.states.get("event.mock_title") is not None
+
+
+async def test_late_manager_signal_is_ignored_after_unload(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    make_roborock_entry([_coordinator("a")])
+    entry = await _setup_ours(hass)
+    manager = entry.runtime_data[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    async_dispatcher_send(hass, f"{DOMAIN}_manager_added_{entry.entry_id}", manager)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.NOT_LOADED
