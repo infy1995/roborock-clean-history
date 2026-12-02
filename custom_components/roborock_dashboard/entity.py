@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 from abc import abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from typing import Any
 
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
@@ -49,6 +50,11 @@ class DashboardEntity(Entity):
         """Take a live update; ``events`` is empty for a status-only change."""
 
 
+@callback
+def _is_creation(event_data: Mapping[str, Any]) -> bool:
+    return event_data["action"] == "create"
+
+
 def async_get_core_device(hass: HomeAssistant, duid: str) -> dr.DeviceEntry | None:
     """Return the vacuum's device registered by the core integration, if any."""
     registry = dr.async_get(hass)
@@ -87,11 +93,13 @@ def async_add_manager_entities(
     def wait_for_device(manager: VacuumManager) -> None:
         @callback
         def device_registry_updated(event: Event) -> None:
-            if event.data["action"] == "create" and add(manager):
+            if add(manager):
                 waiting.pop(manager.duid)()
 
         waiting[manager.duid] = hass.bus.async_listen(
-            dr.EVENT_DEVICE_REGISTRY_UPDATED, device_registry_updated
+            dr.EVENT_DEVICE_REGISTRY_UPDATED,
+            device_registry_updated,
+            event_filter=_is_creation,
         )
 
     @callback
