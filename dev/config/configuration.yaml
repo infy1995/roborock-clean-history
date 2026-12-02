@@ -1,0 +1,7 @@
+# Minimal configuration for the development Home Assistant.
+default_config:
+
+logger:
+  default: info
+  logs:
+    custom_components.roborock_clean_history: debug

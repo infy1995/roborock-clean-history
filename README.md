@@ -27,25 +27,43 @@ repository.
 
 ## Development
 
-Tests run on Linux (WSL) only, with `scripts/wsl_test.sh`. The script creates
-a virtual environment outside the repository and installs the pinned dev
-dependencies from `requirements_test.txt`, the same file CI installs. After
-changing the pins, run the script once with `REFRESH=1` to reinstall them into
-the existing virtual environment. `python-roborock` is pinned to the version
+Python tests (Python 3.14):
+
+```bash
+python -m venv .venv
+. .venv/bin/activate
+pip install -r requirements_test.txt   # or: uv pip install -r requirements_test.txt
+pytest --cov
+```
+
+Card (Node LTS):
+
+```bash
+cd card && npm ci && npm test && npm run build
+```
+
+`requirements_test.txt` is the same file CI installs. Home Assistant and its
+tests are supported on Linux and macOS, so on Windows use WSL.
+`scripts/wsl_test.sh` and `scripts/wsl_card.sh` are the maintainer's WSL
+shortcuts (a virtual environment and build directory outside the repository;
+set `REFRESH=1` to reinstall the pins); they are not required. `python-roborock` is pinned to the version
 required by the Home Assistant release that the test plugin pins, because the
 integration runs on core's copy of the library.
 
 The test environment uses Python 3.14 (the latest `pytest-homeassistant-custom-component`
-release installs and runs on it, so no older interpreter had to be pinned). Override
-with `PYTHON_VERSION` if needed. Coverage is enforced at 100% (line and branch).
+release installs and runs on it, so no older interpreter had to be pinned). The WSL shortcut honours
+`PYTHON_VERSION`. Coverage is enforced at 100% (line and branch).
 
-The card bundle is not committed; run `scripts/wsl_card.sh` to lint, test (100%
-coverage) and build it before copying the integration into Home Assistant.
+The card bundle is not committed; run `npm run verify` in `card/` (or `scripts/wsl_card.sh`) to lint, test
+(100% coverage) and build it before copying the integration into Home Assistant.
 Without it the integration still loads, but the dashboard card is missing.
 
 CI (`.github/workflows`) runs ruff, the Python tests and the card checks. The
 hassfest and HACS validation workflows run only on GitHub; they cannot be run
 locally.
+
+Contributions: see `CONTRIBUTING.md`; a development Home Assistant in Docker is
+described in `dev/README.md`. Security: see `SECURITY.md`.
 
 Test fixtures must follow the policy in `tests/fixtures/README.md` (enforced by
 a test).
@@ -68,14 +86,20 @@ heading in `CHANGELOG.md`; while the changelog has no released section yet it
 is not compared. CI runs the check, and the release workflow runs it with
 `--tag`, which also requires a released changelog section equal to the tag.
 
+Only the repository owner can publish a release: the release job runs only when
+the workflow was triggered by the owner, and `.github/CODEOWNERS` assigns the
+version, changelog, workflow and script files to the owner.
+
 Releasing is bumping the version; no tag is created by hand. To release, with
 your changes already listed under `## [Unreleased]` in `CHANGELOG.md`:
 
-1. Run the bump script (here for 0.2.0), in WSL:
+1. Run the bump script (here for 0.2.0):
 
-   ```powershell
-   wsl -- bash -lc 'cd /mnt/c/Github/roborock-clean-history && python3 scripts/bump_version.py 0.2.0'
+   ```bash
+   python scripts/bump_version.py 0.2.0
    ```
+
+   (On Windows, run it in WSL.)
 
    It checks that the version is a plain `X.Y.Z` greater than the current one,
    writes it to `manifest.json`, moves the `## [Unreleased]` entries under a
