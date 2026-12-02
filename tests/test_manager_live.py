@@ -281,9 +281,24 @@ async def settle(hass: HomeAssistant) -> None:
     await hass.async_block_till_done(wait_background_tasks=True)
 
 
-def record(manager: VacuumManager) -> list[tuple[LiveClean, tuple[Any, ...]]]:
+def record_all(manager: VacuumManager) -> list[tuple[LiveClean, tuple[Any, ...]]]:
+    """Every notification, including the ones caused by status changes only."""
     calls: list[tuple[LiveClean, tuple[Any, ...]]] = []
     manager.add_live_listener(lambda live, events: calls.append((live, events)))
+    return calls
+
+
+def record(manager: VacuumManager) -> list[tuple[LiveClean, tuple[Any, ...]]]:
+    """Only the notifications of a refresh: those that bring a new timeline."""
+    calls: list[tuple[LiveClean, tuple[Any, ...]]] = []
+    seen = [manager.live.timeline]
+
+    def listener(live: LiveClean, events: tuple[Any, ...]) -> None:
+        if live.timeline is not seen[0] and live.timeline.begin is not None:
+            calls.append((live, events))
+        seen[0] = live.timeline
+
+    manager.add_live_listener(listener)
     return calls
 
 
@@ -726,4 +741,40 @@ async def test_request_in_flight_across_a_new_clean_is_dropped(
     assert manager.live.timeline.begin == other
     assert len(manager.live.timeline.events) == 2
     assert [len(events) for _, events in calls[before:]] == [2]
+    await manager.async_stop()
+
+
+async def test_status_only_change_notifies_with_no_events(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, status, source = make_live_manager(hass, [])
+    calls = record_all(manager)
+    await manager.async_start()
+    assert calls == []
+
+    status.update(**IDLE, battery=80)
+    assert len(calls) == 1
+    live, events = calls[0]
+    assert (live.battery, live.state, events) == (80, "charging", ())
+
+    status.update(**IDLE, battery=80)  # nothing changed
+    assert len(calls) == 1
+    status.update(battery=79)
+    assert len(calls) == 2
+    assert source.calls == []
+    await manager.async_stop()
+
+
+async def test_robot_without_live_support_still_gets_status_notifications(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, status, source = make_live_manager(hass, [], supports_live=False)
+    calls = record_all(manager)
+    await manager.async_start()
+    status.update(**ACTIVE, battery=50, clean_area=3_000_000, clean_time=12)
+    status.update(clean_time=13)
+    await settle(hass)
+    assert [(c[0].duration_s, c[1]) for c in calls] == [(12, ()), (13, ())]
+    assert calls[-1][0].area_m2 == 3.0
+    assert source.calls == []
     await manager.async_stop()

@@ -137,6 +137,8 @@ class VacuumManager:
     def add_live_listener(self, listener: LiveListener) -> Callable[[], None]:
         """Call ``listener(live, new_events)`` after each live refresh.
 
+        A status change alone also notifies, with no new events.
+
         Returns a function that removes the listener again.
         """
         self._listeners.append(listener)
@@ -202,7 +204,12 @@ class VacuumManager:
                 self._baseline_pending = False
             elif was_active and not active:
                 self._final_pending = True
+            changed = any(
+                getattr(self.live, key) != value for key, value in fields.items()
+            )
             self.live = replace(self.live, **fields)
+            if changed:
+                self._notify(())
             self._schedule()
         except Exception as err:  # never raise into core
             _LOGGER.debug(
@@ -301,6 +308,9 @@ class VacuumManager:
             len(timeline.events),
             len(fired),
         )
+        self._notify(fired)
+
+    def _notify(self, fired: tuple[CleanTimelineEvent, ...]) -> None:
         for listener in tuple(self._listeners):
             try:
                 listener(self.live, fired)
