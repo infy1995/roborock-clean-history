@@ -114,3 +114,50 @@ async def test_non_loaded_roborock_entry_is_skipped(
     assert [m.duid for m in entry.runtime_data] == ["a"]
 
 
+async def test_core_unload_after_our_unload_schedules_nothing(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    roborock_entry = make_roborock_entry([_coordinator("a")])
+    entry = await _setup_ours(hass)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+    with patch.object(
+        hass.config_entries, "async_reload", AsyncMock(return_value=True)
+    ) as reload_mock:
+        await roborock_entry._async_process_on_unload(hass)
+        await hass.async_block_till_done()
+    reload_mock.assert_not_awaited()
+
+
+async def test_core_unload_after_our_removal_schedules_nothing(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    roborock_entry = make_roborock_entry([_coordinator("a")])
+    entry = await _setup_ours(hass)
+    # Keep the callback live as if the entry vanished without unloading cleanly.
+    await hass.config_entries.async_remove(entry.entry_id)
+
+    with patch.object(
+        hass.config_entries, "async_reload", AsyncMock(return_value=True)
+    ) as reload_mock:
+        await roborock_entry._async_process_on_unload(hass)
+        await hass.async_block_till_done()
+    reload_mock.assert_not_awaited()
+
+
+async def test_repeated_reloads_do_not_stack_core_callbacks(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    roborock_entry = make_roborock_entry([_coordinator("a")])
+    entry = await _setup_ours(hass)
+    for _ in range(3):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+
+    with patch.object(
+        hass.config_entries, "async_reload", AsyncMock(return_value=True)
+    ) as reload_mock:
+        await roborock_entry._async_process_on_unload(hass)
+        await hass.async_block_till_done()
+    reload_mock.assert_awaited_once_with(entry.entry_id)

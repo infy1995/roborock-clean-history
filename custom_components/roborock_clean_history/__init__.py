@@ -23,10 +23,21 @@ async def async_setup_entry(
 ) -> bool:
     """Attach a manager to every V1 coordinator of the loaded core entries."""
     coordinators = []
+    active = True
+
+    @callback
+    def deactivate() -> None:
+        nonlocal active
+        active = False
 
     @callback
     def reload_this_entry() -> None:
-        hass.config_entries.async_schedule_reload(entry.entry_id)
+        # Core offers no way to remove a callback, so a stale one must be inert:
+        # it only acts for the setup that registered it and while we still exist.
+        if active and hass.config_entries.async_get_entry(entry.entry_id):
+            hass.config_entries.async_schedule_reload(entry.entry_id)
+
+    entry.async_on_unload(deactivate)
 
     for roborock_entry in hass.config_entries.async_entries(ROBOROCK_DOMAIN):
         if roborock_entry.state is not ConfigEntryState.LOADED:
