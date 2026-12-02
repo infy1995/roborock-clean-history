@@ -1,0 +1,41 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ci(deps)
+    groups:
+      actions:
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    # Reads requirements_test.txt.
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      python:
+        update-types: [minor, patch]
+    ignore:
+      # python-roborock is pinned together with pytest-homeassistant-custom-component:
+      # it must match the version the pinned Home Assistant release requires in its
+      # roborock manifest, because the integration runs on core's copy of the
+      # library. Bump both by hand when moving to a new Home Assistant release.
+      - dependency-name: python-roborock
+
+  - package-ecosystem: npm
+    directory: /card
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      card:
+        update-types: [minor, patch]
