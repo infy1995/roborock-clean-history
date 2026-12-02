@@ -1,0 +1,12 @@
+# Development Home Assistant. See dev/README.md.
+# The image tag matches the Home Assistant release pinned (through
+# pytest-homeassistant-custom-component) in requirements_test.txt.
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:2026.10.4
+    ports:
+      - "8123:8123"
+    volumes:
+      - ./config:/config
+      - ../custom_components/roborock_clean_history:/config/custom_components/roborock_clean_history
+    restart: "no"
