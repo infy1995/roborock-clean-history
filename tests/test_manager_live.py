@@ -449,6 +449,7 @@ async def test_baseline_events_are_not_fired(
     )
     calls = record(manager)
     await manager.async_start()
+    await settle(hass)
     assert source.calls == [None]
     assert len(calls) == 1
     assert calls[0][1] == ()
@@ -576,13 +577,12 @@ async def test_stop_before_start_finished_is_safe(
         hass, [make_timeline(3)], FakeStatus(**ACTIVE)
     )
     source.gate = asyncio.Event()
-    start = hass.async_create_task(manager.async_start())
+    await manager.async_start()  # does not wait for the baseline request
     await asyncio.sleep(0)
     await asyncio.sleep(0)
     assert len(source.calls) == 1  # the baseline request is in flight
 
     await manager.async_stop()
-    await start  # the start ends quietly instead of raising
     assert source.cancelled
     assert status.callbacks == []
     assert manager.live.timeline.events == []

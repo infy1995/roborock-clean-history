@@ -169,7 +169,7 @@ class VacuumManager:
         }
 
     async def async_start(self) -> None:
-        """Subscribe to core's status updates."""
+        """Subscribe to status updates; take the baseline in the background."""
         if self._stopped:
             return
         status = self.coordinator.properties_api.status
@@ -179,7 +179,7 @@ class VacuumManager:
         _LOGGER.debug("Manager for %s started", short_id(self.duid))
         if self._was_active:
             self._baseline_pending = True
-            await self._wait_for(self._schedule())
+            self._schedule()
 
     @callback
     def _on_status(self) -> None:
