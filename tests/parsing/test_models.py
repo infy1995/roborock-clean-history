@@ -2,11 +2,11 @@ from datetime import UTC, datetime
 
 from roborock import RoborockStateCode
 
-from custom_components.roborock_clean_history.parsing.enums import (
+from custom_components.roborock_dashboard.parsing.enums import (
     CleanTimelineChangeSource,
     CleanTimelineEventType,
 )
-from custom_components.roborock_clean_history.parsing.models import (
+from custom_components.roborock_dashboard.parsing.models import (
     CleanTimeline,
     CleanTimelineEvent,
 )

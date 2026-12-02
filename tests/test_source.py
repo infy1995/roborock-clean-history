@@ -7,11 +7,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from custom_components.roborock_clean_history.parsing import (
+from custom_components.roborock_dashboard.parsing import (
     CleanTimeline,
     CleanTimelineParseError,
 )
-from custom_components.roborock_clean_history.source import (
+from custom_components.roborock_dashboard.source import (
     CleanDataSource,
     LiveTimelineUnsupported,
     RawCommandSource,

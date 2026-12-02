@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = Path("custom_components") / "roborock_clean_history" / "manifest.json"
+MANIFEST = Path("custom_components") / "roborock_dashboard" / "manifest.json"
 RELEASED_HEADING = re.compile(r"^## \[(\d+\.\d+\.\d+)\]", re.MULTILINE)
 
 

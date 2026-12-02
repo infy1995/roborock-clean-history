@@ -8,5 +8,5 @@ services:
       - "127.0.0.1:8123:8123"
     volumes:
       - ./config:/config
-      - ../custom_components/roborock_clean_history:/config/custom_components/roborock_clean_history
+      - ../custom_components/roborock_dashboard:/config/custom_components/roborock_dashboard
     restart: "no"

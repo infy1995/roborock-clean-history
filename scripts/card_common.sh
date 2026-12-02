@@ -2,8 +2,8 @@
 # Copies the card sources outside the repository so the Windows checkout is never
 # touched by node_modules, then installs the locked dependencies there.
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BUILD="$HOME/.cache/wsl-builds/roborock-clean-history"
-BUNDLE_REL="custom_components/roborock_clean_history/frontend/roborock-clean-history-card.js"
+BUILD="$HOME/.cache/wsl-builds/roborock-dashboard"
+BUNDLE_REL="custom_components/roborock_dashboard/frontend/roborock-dashboard-card.js"
 export PATH="$HOME/.local/bin:$PATH"
 
 sync_card() {
@@ -13,9 +13,9 @@ sync_card() {
   (cd "$REPO/card" && tar --exclude=node_modules --exclude=dist --exclude=coverage -cf - .) \
     | tar -xf - -C "$BUILD/card"
   # The card build reads its version from the integration manifest.
-  mkdir -p "$BUILD/custom_components/roborock_clean_history"
-  cp "$REPO/custom_components/roborock_clean_history/manifest.json" \
-    "$BUILD/custom_components/roborock_clean_history/manifest.json"
+  mkdir -p "$BUILD/custom_components/roborock_dashboard"
+  cp "$REPO/custom_components/roborock_dashboard/manifest.json" \
+    "$BUILD/custom_components/roborock_dashboard/manifest.json"
   cd "$BUILD/card"
   if [ -f package-lock.json ]; then
     npm ci --no-audit --no-fund

@@ -3,9 +3,7 @@ from pathlib import Path
 
 import pytest
 
-COMPONENT = (
-    Path(__file__).parent.parent / "custom_components" / "roborock_clean_history"
-)
+COMPONENT = Path(__file__).parent.parent / "custom_components" / "roborock_dashboard"
 
 
 def _keys(node: dict, prefix: str = "") -> set[str]:

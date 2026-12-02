@@ -24,7 +24,7 @@ from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = Path("custom_components") / "roborock_clean_history" / "manifest.json"
+MANIFEST = Path("custom_components") / "roborock_dashboard" / "manifest.json"
 CHANGELOG = Path("CHANGELOG.md")
 
 VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")

@@ -23,7 +23,7 @@ CHANGELOG_UNRELEASED_ONLY = "# Changelog\n\n## [Unreleased]\n\n### Added\n\n- Th
 def make_tree(
     root: Path, manifest: str, changelog: str = CHANGELOG_UNRELEASED_ONLY
 ) -> Path:
-    manifest_dir = root / "custom_components" / "roborock_clean_history"
+    manifest_dir = root / "custom_components" / "roborock_dashboard"
     manifest_dir.mkdir(parents=True)
     (manifest_dir / "manifest.json").write_text(json.dumps({"version": manifest}))
     (root / "CHANGELOG.md").write_text(changelog)

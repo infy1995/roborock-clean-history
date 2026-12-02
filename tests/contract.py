@@ -8,8 +8,8 @@ source reuses this helper with the same fixtures.
 from collections.abc import Callable
 from typing import Any
 
-from custom_components.roborock_clean_history.parsing import CleanTimelineEvent
-from custom_components.roborock_clean_history.source import CleanDataSource
+from custom_components.roborock_dashboard.parsing import CleanTimelineEvent
+from custom_components.roborock_dashboard.source import CleanDataSource
 from tests.timeline_helpers import BASE, page, stored
 
 

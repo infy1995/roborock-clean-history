@@ -25,7 +25,7 @@ def short_id(duid: str) -> str:
     return f"...{duid[-4:]}"
 
 
-class CleanHistoryManager:
+class VacuumManager:
     """Owns the clean history of one vacuum, read from a core coordinator."""
 
     def __init__(
@@ -54,7 +54,7 @@ class CleanHistoryManager:
         _LOGGER.debug("Manager for %s stopped", short_id(self.duid))
 
 
-def async_get_managers(hass: HomeAssistant) -> list[CleanHistoryManager]:
+def async_get_managers(hass: HomeAssistant) -> list[VacuumManager]:
     """Return the managers of all loaded entries of this integration."""
     return [
         manager

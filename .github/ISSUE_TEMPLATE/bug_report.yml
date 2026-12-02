@@ -19,7 +19,7 @@ body:
   - type: input
     id: integration_version
     attributes:
-      label: Roborock Clean History version
+      label: Roborock Dashboard version
       placeholder: e.g. 0.1.0
     validations:
       required: true

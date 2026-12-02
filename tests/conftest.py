@@ -94,9 +94,9 @@ def card_bundle(
     neither need it nor change behavior when it happens to exist. A test that
     wants it absent patches ``BUNDLE_PATH`` itself.
     """
-    from custom_components.roborock_clean_history import card
+    from custom_components.roborock_dashboard import card
 
-    stub = tmp_path_factory.mktemp("frontend") / "roborock-clean-history-card.js"
+    stub = tmp_path_factory.mktemp("frontend") / "roborock-dashboard-card.js"
     stub.write_text("// stub card bundle")
     monkeypatch.setattr(card, "BUNDLE_PATH", stub)
     return stub

@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from custom_components.roborock_clean_history.parsing import (
+from custom_components.roborock_dashboard.parsing import (
     CleanTimeline,
     parse_timeline_page,
 )

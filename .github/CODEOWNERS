@@ -1,6 +1,6 @@
 # Changes to these paths need the owner's review (and, together with branch
 # rules, keep releases in the owner's hands).
-/custom_components/roborock_clean_history/manifest.json @infy1995
+/custom_components/roborock_dashboard/manifest.json @infy1995
 /CHANGELOG.md @infy1995
 /.github/ @infy1995
 /scripts/ @infy1995

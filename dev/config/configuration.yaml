@@ -4,4 +4,4 @@ default_config:
 logger:
   default: info
   logs:
-    custom_components.roborock_clean_history: debug
+    custom_components.roborock_dashboard: debug

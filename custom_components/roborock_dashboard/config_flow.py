@@ -1,4 +1,4 @@
-"""Config flow for Roborock Clean History."""
+"""Config flow for Roborock Dashboard."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def _number(minimum: int, maximum: int, unit: str) -> NumberSelector:
     )
 
 
-class CleanHistoryConfigFlow(ConfigFlow, domain=DOMAIN):
+class DashboardConfigFlow(ConfigFlow, domain=DOMAIN):
     """Confirm-only flow; settings live in the options.
 
     ``single_config_entry`` in the manifest makes core reject a second entry
@@ -58,17 +58,17 @@ class CleanHistoryConfigFlow(ConfigFlow, domain=DOMAIN):
         if not self.hass.config_entries.async_entries(ROBOROCK_DOMAIN):
             return self.async_abort(reason="no_roborock")
         if user_input is not None:
-            _LOGGER.debug("Creating the Roborock Clean History entry")
-            return self.async_create_entry(title="Roborock Clean History", data={})
+            _LOGGER.debug("Creating the Roborock Dashboard entry")
+            return self.async_create_entry(title="Roborock Dashboard", data={})
         return self.async_show_form(step_id="user")
 
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
-        return CleanHistoryOptionsFlow()
+        return DashboardOptionsFlow()
 
 
-class CleanHistoryOptionsFlow(OptionsFlow):
+class DashboardOptionsFlow(OptionsFlow):
     """Retention and live refresh interval."""
 
     async def async_step_init(

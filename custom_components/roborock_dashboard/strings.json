@@ -2,8 +2,8 @@
   "config": {
     "step": {
       "user": {
-        "title": "Roborock Clean History",
-        "description": "Adds a per-clean history (map, route and statistics) on top of your Roborock vacuums from the core integration. No account or credentials are needed."
+        "title": "Roborock Dashboard",
+        "description": "Dashboard for Roborock vacuums, built on the core Roborock integration. No account or credentials are needed."
       }
     },
     "abort": {
@@ -14,7 +14,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Roborock Clean History options",
+        "title": "Roborock Dashboard options",
         "data": {
           "retention_cleans": "Cleans to keep per vacuum",
           "live_refresh_seconds": "Live refresh interval"
