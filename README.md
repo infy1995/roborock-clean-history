@@ -10,7 +10,8 @@ sponsored by Roborock.
 
 Add this repository as a custom repository in HACS (category: Integration,
 repository `https://github.com/infy1995/roborock-clean-history`) or in the
-Marketplace, and install it from there. Inclusion in the default HACS catalog is not planned yet.
+Marketplace, and install it from there. Inclusion in the default HACS catalog is
+not planned yet.
 
 The Marketplace is the built-in successor of HACS in Home Assistant 2026.11; a
 custom repository works the same way there as in HACS.
@@ -27,7 +28,6 @@ config flow, attaches to the coordinators of the core Roborock integration
 itself and the real card arrive in later stages.
 
 The goal:
-
 
 - Read cleaning history from the vacuums already set up in the core `roborock`
   integration, without sending any commands to the devices.
