@@ -115,7 +115,10 @@ jobs:
     # The only job with a write token. It runs no project code: it downloads
     # the files built above and creates the release (and with it the tag).
     needs: build
-    if: needs.build.outputs.release_needed == 'true'
+    # Only the repository owner can publish, whoever triggered the run.
+    if: >-
+      needs.build.outputs.release_needed == 'true' &&
+      github.actor == github.repository_owner
     runs-on: ubuntu-latest
     permissions:
       contents: write
