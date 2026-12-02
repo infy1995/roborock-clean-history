@@ -2,11 +2,15 @@
 
 ## Development flow
 
-Everything is tested on Linux. On Windows use WSL (see the Development section
-of the README for details):
+Set up as in the Development section of the README:
 
-- Python tests, with coverage: `wsl -- bash -l scripts/wsl_test.sh`
-- Dashboard card (lint, tests, build): `wsl -- bash -l scripts/wsl_card.sh`
+- Python tests, with coverage: `pip install -r requirements_test.txt` (Python 3.14),
+  then `pytest --cov`.
+- Dashboard card: `cd card && npm ci && npm test && npm run build`.
+
+Home Assistant and its tests are supported on Linux and macOS, so on Windows use
+WSL. `scripts/wsl_test.sh` and `scripts/wsl_card.sh` are the maintainer's WSL
+shortcuts for the same commands; they are not required.
 - A development Home Assistant in Docker: see `dev/README.md`.
 
 ## Rules

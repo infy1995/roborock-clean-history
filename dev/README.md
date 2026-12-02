@@ -1,10 +1,11 @@
 # Development Home Assistant
 
-A throwaway Home Assistant in Docker for trying the integration. It runs in WSL
-Docker; nothing is stored in the repository except `config/configuration.yaml`.
+A throwaway Home Assistant in Docker for trying the integration (on Windows,
+run Docker inside WSL). Nothing is stored in the repository except `config/configuration.yaml`.
 
 1. Build the dashboard card (otherwise the integration loads, but the card is
-   missing): `wsl -- bash -l scripts/wsl_card.sh`
+   missing): `cd card && npm ci && npm run build`. In WSL, `scripts/wsl_card.sh`
+   does the same outside the repository.
 2. Start it: `docker compose -f dev/compose.yaml up -d`, then open
    http://localhost:8123 and finish onboarding.
 3. Add the core Roborock integration. This needs your own Roborock account;
