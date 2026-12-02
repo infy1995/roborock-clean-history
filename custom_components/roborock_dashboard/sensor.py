@@ -12,6 +12,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import DashboardConfigEntry
@@ -33,15 +34,18 @@ async def async_setup_entry(
         hass,
         entry,
         async_add_entities,
-        lambda m: [LastCleanEventSensor(m), LiveTimelineEventsSensor(m)],
+        lambda m, device: [
+            LastCleanEventSensor(m, device),
+            LiveTimelineEventsSensor(m, device),
+        ],
     )
 
 
 class _TimelineSensor(DashboardEntity, SensorEntity):
     """A sensor that writes its state only when its value or attributes change."""
 
-    def __init__(self, manager: VacuumManager, key: str) -> None:
-        super().__init__(manager, key)
+    def __init__(self, manager: VacuumManager, key: str, device: DeviceEntry) -> None:
+        super().__init__(manager, key, device)
         self._snapshot = self._take(manager.live)
 
     @abstractmethod
@@ -77,8 +81,8 @@ class LastCleanEventSensor(_TimelineSensor):
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = EVENT_TYPES
 
-    def __init__(self, manager: VacuumManager) -> None:
-        super().__init__(manager, "last_clean_event")
+    def __init__(self, manager: VacuumManager, device: DeviceEntry) -> None:
+        super().__init__(manager, "last_clean_event", device)
 
     def _take(self, live: LiveClean) -> Snapshot:
         event = live.last_event if live.supports_live else None
@@ -102,8 +106,8 @@ class LiveTimelineEventsSensor(_TimelineSensor):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_state_class = SensorStateClass.MEASUREMENT
 
-    def __init__(self, manager: VacuumManager) -> None:
-        super().__init__(manager, "live_timeline_events")
+    def __init__(self, manager: VacuumManager, device: DeviceEntry) -> None:
+        super().__init__(manager, "live_timeline_events", device)
 
     def _take(self, live: LiveClean) -> Snapshot:
         count = len(live.timeline.events) if live.supports_live else None

@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+import logging
 from abc import abstractmethod
 from collections.abc import Callable
 
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import DashboardConfigEntry
 from .const import DOMAIN, ROBOROCK_DOMAIN, SIGNAL_MANAGER_ADDED
-from .manager import LiveClean, VacuumManager
+from .manager import LiveClean, VacuumManager, short_id
 from .parsing import CleanTimelineEvent
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class DashboardEntity(Entity):
@@ -23,14 +26,16 @@ class DashboardEntity(Entity):
     _attr_has_entity_name = True
     _attr_should_poll = False
 
-    def __init__(self, manager: VacuumManager, key: str) -> None:
+    def __init__(
+        self, manager: VacuumManager, key: str, device: dr.DeviceEntry
+    ) -> None:
         self._manager = manager
         self._attr_unique_id = f"{DOMAIN}_{manager.duid}_{key}"
         self._attr_translation_key = key
-        # The device belongs to the core integration; only attach to it.
-        self._attr_device_info = DeviceInfo(
-            identifiers={(ROBOROCK_DOMAIN, manager.duid)}
-        )
+        # The device is owned by the core integration. A device belongs to one
+        # config entry, so it cannot be described by a device info (that would
+        # create a second device of ours); the entity is linked to it instead.
+        self.device_entry = device
 
     async def async_added_to_hass(self) -> None:
         """Listen to the manager until the entity is removed."""
@@ -44,33 +49,73 @@ class DashboardEntity(Entity):
         """Take a live update; ``events`` is empty for a status-only change."""
 
 
+def async_get_core_device(hass: HomeAssistant, duid: str) -> dr.DeviceEntry | None:
+    """Return the vacuum's device registered by the core integration, if any."""
+    registry = dr.async_get(hass)
+    for device in registry.async_get_devices(identifiers={(ROBOROCK_DOMAIN, duid)}):
+        owner = hass.config_entries.async_get_entry(device.config_entry_id)
+        if owner is not None and owner.domain == ROBOROCK_DOMAIN:
+            return device
+    return None
+
+
 @callback
 def async_add_manager_entities(
     hass: HomeAssistant,
     entry: DashboardConfigEntry,
     async_add_entities: AddEntitiesCallback,
-    factory: Callable[[VacuumManager], list[Entity]],
+    factory: Callable[[VacuumManager, dr.DeviceEntry], list[Entity]],
 ) -> None:
     """Add entities for the managers that exist and for those attached later.
 
-    A manager is only ever handled once, however often it is announced.
+    A manager is only ever handled once, however often it is announced. Its
+    entities wait until core has registered the vacuum's device, as they belong
+    on that device.
     """
     handled: set[str] = set()
+    waiting: dict[str, Callable[[], None]] = {}
 
     @callback
-    def add(managers: list[VacuumManager]) -> None:
-        new = [m for m in managers if m.duid not in handled]
-        handled.update(m.duid for m in new)
-        if new:
-            async_add_entities([e for m in new for e in factory(m)])
+    def add(manager: VacuumManager) -> bool:
+        device = async_get_core_device(hass, manager.duid)
+        if device is None:
+            return False
+        async_add_entities(factory(manager, device))
+        return True
 
     @callback
-    def manager_added(manager: VacuumManager) -> None:
-        add([manager])
+    def wait_for_device(manager: VacuumManager) -> None:
+        @callback
+        def device_registry_updated(event: Event) -> None:
+            if event.data["action"] == "create" and add(manager):
+                waiting.pop(manager.duid)()
 
-    add(entry.runtime_data)
+        waiting[manager.duid] = hass.bus.async_listen(
+            dr.EVENT_DEVICE_REGISTRY_UPDATED, device_registry_updated
+        )
+
+    @callback
+    def handle(manager: VacuumManager) -> None:
+        if manager.duid in handled:
+            return
+        handled.add(manager.duid)
+        if not add(manager):
+            _LOGGER.debug(
+                "Core device of %s not registered yet; waiting", short_id(manager.duid)
+            )
+            wait_for_device(manager)
+
+    @callback
+    def stop_waiting() -> None:
+        for unsubscribe in waiting.values():
+            unsubscribe()
+        waiting.clear()
+
+    for manager in entry.runtime_data:
+        handle(manager)
+    entry.async_on_unload(stop_waiting)
     entry.async_on_unload(
         async_dispatcher_connect(
-            hass, SIGNAL_MANAGER_ADDED.format(entry.entry_id), manager_added
+            hass, SIGNAL_MANAGER_ADDED.format(entry.entry_id), handle
         )
     )

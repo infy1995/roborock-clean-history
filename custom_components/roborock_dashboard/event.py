@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from homeassistant.components.event import EventEntity
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import DashboardConfigEntry
@@ -21,7 +22,10 @@ async def async_setup_entry(
 ) -> None:
     """Add a timeline event entity per vacuum."""
     async_add_manager_entities(
-        hass, entry, async_add_entities, lambda m: [CleanTimelineEventEntity(m)]
+        hass,
+        entry,
+        async_add_entities,
+        lambda m, device: [CleanTimelineEventEntity(m, device)],
     )
 
 
@@ -30,8 +34,8 @@ class CleanTimelineEventEntity(DashboardEntity, EventEntity):
 
     _attr_event_types = EVENT_TYPES
 
-    def __init__(self, manager: VacuumManager) -> None:
-        super().__init__(manager, "clean_timeline")
+    def __init__(self, manager: VacuumManager, device: DeviceEntry) -> None:
+        super().__init__(manager, "clean_timeline", device)
 
     @callback
     def _handle_live(

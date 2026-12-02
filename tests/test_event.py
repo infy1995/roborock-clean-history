@@ -1,8 +1,10 @@
 from unittest.mock import patch
 
+from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import async_capture_events
 
 from custom_components.roborock_dashboard import async_unload_entry
 from custom_components.roborock_dashboard.const import DOMAIN
@@ -12,7 +14,12 @@ from custom_components.roborock_dashboard.parsing import (
     CleanTimelineEventType,
     CleanTimelineField,
 )
-from tests.entity_helpers import entity_id, manager_of, setup_ours
+from tests.entity_helpers import (
+    entity_id,
+    manager_of,
+    register_core_device,
+    setup_ours,
+)
 from tests.live_helpers import room_event
 from tests.test_setup import _coordinator
 from tests.timeline_helpers import BASE
@@ -22,27 +29,34 @@ async def test_entities_created_for_each_manager_on_the_core_device(
     hass: HomeAssistant, make_roborock_entry
 ) -> None:
     core = make_roborock_entry([_coordinator("a"), _coordinator("b")])
-    devices = dr.async_get(hass)
-    for duid in ("a", "b"):
-        devices.async_get_or_create(
-            config_entry_id=core.entry_id, identifiers={("roborock", duid)}
-        )
+    kitchen = register_core_device(hass, core, "a", "Kitchen")
+    upstairs = register_core_device(hass, core, "b", "Upstairs")
     entry = await setup_ours(hass)
 
+    # Only core's devices exist, and none belongs to us.
+    devices = dr.async_get(hass)
+    assert {d.id for d in devices.devices} == {kitchen.id, upstairs.id}
+    assert dr.async_entries_for_config_entry(devices, entry.entry_id) == []
+
     registry = er.async_get(hass)
-    # Home Assistant keeps one device per config entry; ours shares the core
-    # identifiers, so both show as one device and no other device appears.
-    assert {frozenset(d.identifiers) for d in devices.devices} == {
-        frozenset({("roborock", "a")}),
-        frozenset({("roborock", "b")}),
-    }
-    assert len(list(devices.devices)) == 4
-    for duid in ("a", "b"):
-        entity = registry.async_get(entity_id(hass, "event", duid, "clean_timeline"))
-        assert entity.unique_id == f"{DOMAIN}_{duid}_clean_timeline"
-        device = devices.async_get(entity.device_id)
-        assert device.identifiers == {("roborock", duid)}
-        assert device.config_entry_id == entry.entry_id
+    for duid, device, name in (("a", kitchen, "kitchen"), ("b", upstairs, "upstairs")):
+        for domain, key in (
+            ("event", "clean_timeline"),
+            ("sensor", "last_clean_event"),
+            ("sensor", "live_timeline_events"),
+        ):
+            entity = registry.async_get(entity_id(hass, domain, duid, key))
+            assert entity.unique_id == f"{DOMAIN}_{duid}_{key}"
+            assert entity.device_id == device.id
+            assert entity.entity_id == f"{domain}.{name}_{key}"
+    assert (
+        hass.states.get("event.kitchen_clean_timeline").attributes["friendly_name"]
+        == "Kitchen Clean timeline"
+    )
+    assert (
+        hass.states.get("event.upstairs_clean_timeline").attributes["friendly_name"]
+        == "Upstairs Clean timeline"
+    )
 
 
 async def _fire(hass: HomeAssistant, manager, *events: CleanTimelineEvent) -> None:
@@ -55,28 +69,33 @@ async def test_event_entity_fires_only_new_events_in_order(
 ) -> None:
     make_roborock_entry([_coordinator("a")])
     entry = await setup_ours(hass)
-    original = CleanTimelineEventEntity._trigger_event
-    with patch.object(
-        CleanTimelineEventEntity, "_trigger_event", autospec=True, side_effect=original
-    ) as trigger:
-        await _fire(
-            hass,
-            manager_of(entry, "a"),
-            room_event(CleanTimelineEventType.segment_enter, 7, BASE),
-            room_event(CleanTimelineEventType.segment_clean_start, 7, BASE + 5),
-        )
-    assert [call.args[1] for call in trigger.call_args_list] == [
+    target = entity_id(hass, "event", "a", "clean_timeline")
+    changes = async_capture_events(hass, EVENT_STATE_CHANGED)
+
+    await _fire(
+        hass,
+        manager_of(entry, "a"),
+        room_event(CleanTimelineEventType.segment_enter, 7, BASE),
+        room_event(CleanTimelineEventType.segment_clean_start, 8, BASE + 5),
+    )
+
+    # Every event is its own state change, so automations see each of them.
+    states = [e.data["new_state"] for e in changes if e.data["entity_id"] == target]
+    assert [s.attributes["event_type"] for s in states] == [
         "segment_enter",
         "segment_clean_start",
     ]
-    state = hass.states.get(entity_id(hass, "event", "a", "clean_timeline"))
-    assert state.attributes["event_type"] == "segment_clean_start"
-    assert state.attributes["segment_id"] == 7
-    assert state.attributes["time"] == "2023-11-14T22:13:25+00:00"
-    assert state.attributes["raw_type"] == 42
-    assert state.attributes["battery"] is None
-    assert state.attributes["values"] == {str(int(CleanTimelineField.segment_id)): 7}
-    assert state.attributes["event_types"] == [t.name for t in CleanTimelineEventType]
+    assert [s.attributes["segment_id"] for s in states] == [7, 8]
+    assert states[0].state != states[1].state
+    assert [s.attributes["time"] for s in states] == [
+        "2023-11-14T22:13:20+00:00",
+        "2023-11-14T22:13:25+00:00",
+    ]
+    last = states[-1].attributes
+    assert last["raw_type"] == 42
+    assert last["battery"] is None
+    assert last["values"] == {str(int(CleanTimelineField.segment_id)): 8}
+    assert last["event_types"] == [t.name for t in CleanTimelineEventType]
 
 
 async def test_event_entity_unknown_event_type_uses_unknown_name(
