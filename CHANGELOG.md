@@ -9,6 +9,8 @@ changes bump the minor version.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-02
+
 ### Changed
 
 - Renamed from Roborock Clean History to Roborock Dashboard (new domain
