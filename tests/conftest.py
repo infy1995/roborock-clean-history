@@ -19,7 +19,7 @@ def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
     """Allow Home Assistant to load the integration under test."""
 
 
-DEPENDENCIES = ("roborock", "frontend", "lovelace", "websocket_api")
+DEPENDENCIES = ("roborock", "frontend", "lovelace")
 
 
 @pytest.fixture(autouse=True)
@@ -62,6 +62,12 @@ async def real_http(hass: HomeAssistant) -> None:
     must exist.
     """
     assert await async_setup_component(hass, "http", {})
+
+
+@pytest.fixture(autouse=True)
+async def real_websocket_api(hass: HomeAssistant, real_http: None) -> None:
+    """Set up the real `websocket_api` component (it needs `http`)."""
+    assert await async_setup_component(hass, "websocket_api", {})
 
 
 @pytest.fixture(autouse=True)

@@ -33,6 +33,7 @@ from .const import (
     SIGNAL_MANAGER_ADDED,
 )
 from .manager import VacuumManager, short_id
+from .websocket import async_register_commands
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,6 +48,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Serve the dashboard card once per Home Assistant start."""
     _LOGGER.debug("Setting up Roborock Dashboard (card registration)")
     await async_register_card(hass)
+    async_register_commands(hass)
     return True
 
 

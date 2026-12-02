@@ -1,0 +1,476 @@
+import json
+from typing import Any
+from unittest.mock import patch
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+
+from custom_components.roborock_dashboard.manager import LiveClean, VacuumManager
+from custom_components.roborock_dashboard.parsing import (
+    CleanTimeline,
+    CleanTimelineEventType,
+    CleanTimelineField,
+)
+from custom_components.roborock_dashboard.websocket import live_payload
+from tests.entity_helpers import (
+    coordinator,
+    entity_id,
+    manager_of,
+    register_core_device,
+    send_manager_added,
+    setup_ours,
+)
+from tests.live_helpers import (
+    ACTIVE,
+    IDLE,
+    FakeStatus,
+    make_properties_api,
+    make_timeline,
+    room_event,
+    timeline_event,
+)
+from tests.timeline_helpers import BASE
+
+KEYS = {
+    "supports_live",
+    "active",
+    "state",
+    "battery",
+    "area_m2",
+    "duration_s",
+    "begin",
+    "room_id",
+    "events",
+}
+
+
+def _vacuum(duid: str, status: FakeStatus | None = None) -> Any:
+    vacuum = coordinator(duid)
+    vacuum.properties_api = make_properties_api(status)
+    return vacuum
+
+
+def _register_core_vacuum(hass: HomeAssistant, core, duid: str, name: str) -> str:
+    """Register core's vacuum entity on the vacuum's device; return its id."""
+    device = register_core_device(hass, core, duid, name)
+    return (
+        er.async_get(hass)
+        .async_get_or_create(
+            "vacuum",
+            "roborock",
+            duid,
+            suggested_object_id=name.lower(),
+            config_entry=core,
+            device_id=device.id,
+        )
+        .entity_id
+    )
+
+
+async def _setup(hass: HomeAssistant, make_roborock_entry, *duids: str):
+    core = make_roborock_entry([_vacuum(duid, FakeStatus(**IDLE)) for duid in duids])
+    ids = [_register_core_vacuum(hass, core, d, f"Vac {d}") for d in duids]
+    entry = await setup_ours(hass)
+    return core, entry, ids
+
+
+async def test_live_returns_payload_for_vacuum_entity(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    status = FakeStatus(**ACTIVE, battery=80, clean_area=12_340_000, clean_time=300)
+    core = make_roborock_entry([_vacuum("a", status)])
+    vacuum_id = _register_core_vacuum(hass, core, "a", "Kitchen")
+    entry = await setup_ours(hass)
+    manager = manager_of(entry, "a")
+    manager.live.timeline = CleanTimeline(
+        BASE,
+        [
+            timeline_event(CleanTimelineEventType.state_change, BASE + 1),
+            room_event(CleanTimelineEventType.segment_enter, 16, BASE + 2),
+        ],
+    )
+    manager.live.room_id = 16
+
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "roborock_dashboard/live", "entity_id": vacuum_id}
+    )
+    msg = await client.receive_json()
+
+    assert msg["success"]
+    result = msg["result"]
+    assert set(result) == KEYS
+    assert result["supports_live"] is True
+    assert result["active"] is True
+    assert result["state"] == "cleaning"
+    assert result["battery"] == 80
+    assert result["area_m2"] == 12.3
+    assert result["duration_s"] == 300
+    assert result["begin"] == BASE
+    assert result["room_id"] == 16
+    assert [e["time"] for e in result["events"]] == [BASE + 1, BASE + 2]
+    assert result["events"][1] == {
+        "time": BASE + 2,
+        "type": "segment_enter",
+        "raw_type": int(CleanTimelineEventType.segment_enter),
+        "values": {str(int(CleanTimelineField.segment_id)): 16},
+    }
+
+
+async def test_live_accepts_the_core_vacuum_entity_and_our_entities(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    _, _, (vacuum_id,) = await _setup(hass, make_roborock_entry, "a")
+    ours = [
+        entity_id(hass, "event", "a", "clean_timeline"),
+        entity_id(hass, "sensor", "a", "last_clean_event"),
+    ]
+    client = await hass_ws_client(hass)
+    for eid in [vacuum_id, *ours]:
+        await client.send_json_auto_id(
+            {"type": "roborock_dashboard/live", "entity_id": eid}
+        )
+        msg = await client.receive_json()
+        assert msg["success"], eid
+        assert set(msg["result"]) == KEYS
+
+
+async def test_live_unknown_entity_is_not_found(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    await _setup(hass, make_roborock_entry, "secretduid")
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "roborock_dashboard/live", "entity_id": "vacuum.nope"}
+    )
+    msg = await client.receive_json()
+    assert not msg["success"]
+    assert msg["error"]["code"] == "not_found"
+    assert "secretduid" not in json.dumps(msg)
+
+
+async def test_live_entity_without_device_is_not_found(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    await _setup(hass, make_roborock_entry, "a")
+    registry = er.async_get(hass)
+    registry.async_get_or_create("vacuum", "other", "x")
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "roborock_dashboard/live", "entity_id": "vacuum.other_x"}
+    )
+    assert (await client.receive_json())["error"]["code"] == "not_found"
+
+
+async def test_live_entity_whose_device_vanished_is_not_found(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    _, _, (vacuum_id,) = await _setup(hass, make_roborock_entry, "a")
+    client = await hass_ws_client(hass)
+    # The device disappears between the entity lookup and the device lookup.
+    with patch.object(dr.DeviceRegistry, "async_get", return_value=None):
+        await client.send_json_auto_id(
+            {"type": "roborock_dashboard/live", "entity_id": vacuum_id}
+        )
+        assert (await client.receive_json())["error"]["code"] == "not_found"
+
+
+async def test_live_entity_without_manager_is_not_found(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    core, _, _ = await _setup(hass, make_roborock_entry, "a")
+    # A device of the core integration that has no V1 manager (another model),
+    # and a device that is not a Roborock one at all.
+    no_manager = _register_core_vacuum(hass, core, "other", "Other")
+    stranger = dr.async_get(hass).async_get_or_create(
+        config_entry_id=core.entry_id, identifiers={("elsewhere", "a")}
+    )
+    stray = er.async_get(hass).async_get_or_create(
+        "vacuum", "elsewhere", "a", device_id=stranger.id, config_entry=core
+    )
+    client = await hass_ws_client(hass)
+    for eid in (no_manager, stray.entity_id):
+        await client.send_json_auto_id(
+            {"type": "roborock_dashboard/live", "entity_id": eid}
+        )
+        msg = await client.receive_json()
+        assert msg["error"]["code"] == "not_found"
+
+
+async def test_payload_is_json_serializable_and_has_no_raw_dicts() -> None:
+    live = LiveClean(
+        active=True,
+        supports_live=True,
+        timeline=CleanTimeline(
+            BASE,
+            [
+                room_event(CleanTimelineEventType.segment_enter, 16),
+                timeline_event(CleanTimelineEventType.unknown, BASE, {99: 7}),
+            ],
+        ),
+        state="cleaning",
+        battery=50,
+        area_m2=1.5,
+        duration_s=60,
+        room_id=16,
+    )
+    payload = live_payload(live)
+    assert json.loads(json.dumps(payload)) == payload
+    for event in payload["events"]:
+        assert set(event) == {"time", "type", "raw_type", "values"}
+        assert type(event["type"]) is str
+        assert all(
+            type(k) is str and type(v) is int for k, v in event["values"].items()
+        )
+    assert payload["events"][1]["type"] == "unknown"
+    assert payload["events"][1]["values"] == {"99": 7}
+
+
+async def test_payload_of_an_empty_clean() -> None:
+    assert live_payload(LiveClean()) == {
+        "supports_live": False,
+        "active": False,
+        "state": None,
+        "battery": None,
+        "area_m2": None,
+        "duration_s": None,
+        "begin": None,
+        "room_id": None,
+        "events": [],
+    }
+
+
+async def test_payload_has_no_duid(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    duid = "SECRETDUID1234"
+    _, entry, (vacuum_id,) = await _setup(hass, make_roborock_entry, duid)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "roborock_dashboard/live", "entity_id": vacuum_id}
+    )
+    assert duid not in json.dumps(await client.receive_json())
+    await client.send_json_auto_id(
+        {"type": "roborock_dashboard/subscribe_live", "entity_id": vacuum_id}
+    )
+    assert duid not in json.dumps(await client.receive_json())
+
+
+async def test_subscribe_sends_initial_and_updates(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    _, entry, (vacuum_id,) = await _setup(hass, make_roborock_entry, "a")
+    manager = manager_of(entry, "a")
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "roborock_dashboard/subscribe_live", "entity_id": vacuum_id}
+    )
+    first = await client.receive_json()
+    assert first["success"] and first["result"] is None
+    initial = await client.receive_json()
+    assert initial["type"] == "event"
+    assert initial["event"]["events"] == []
+
+    manager.live.timeline = make_timeline(2)
+    manager._notify(tuple(manager.live.timeline.events))
+    update = await client.receive_json()
+    assert update["id"] == first["id"]
+    assert update["event"] == live_payload(manager.live)
+    assert len(update["event"]["events"]) == 2
+
+
+async def test_subscribe_receives_status_only_updates(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    core = make_roborock_entry([_vacuum("a", FakeStatus(**IDLE, battery=90))])
+    vacuum_id = _register_core_vacuum(hass, core, "a", "Kitchen")
+    entry = await setup_ours(hass)
+    status = entry.runtime_data[0].coordinator.properties_api.status
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "roborock_dashboard/subscribe_live", "entity_id": vacuum_id}
+    )
+    await client.receive_json()  # result
+    assert (await client.receive_json())["event"]["battery"] == 90
+
+    status.update(battery=85)
+    update = await client.receive_json()
+    assert update["event"]["battery"] == 85
+    assert update["event"]["events"] == []
+
+
+async def test_unsubscribe_removes_listener(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    _, entry, (vacuum_id,) = await _setup(hass, make_roborock_entry, "a")
+    manager = manager_of(entry, "a")
+    before = len(manager._listeners)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "roborock_dashboard/subscribe_live", "entity_id": vacuum_id}
+    )
+    sub_id = (await client.receive_json())["id"]
+    await client.receive_json()
+    assert len(manager._listeners) == before + 1
+
+    await client.send_json_auto_id(
+        {"type": "unsubscribe_events", "subscription": sub_id}
+    )
+    assert (await client.receive_json())["success"]
+    assert len(manager._listeners) == before
+
+
+async def test_disconnect_removes_listener(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    _, entry, (vacuum_id,) = await _setup(hass, make_roborock_entry, "a")
+    manager = manager_of(entry, "a")
+    before = len(manager._listeners)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "roborock_dashboard/subscribe_live", "entity_id": vacuum_id}
+    )
+    await client.receive_json()
+    await client.receive_json()
+    await client.close()
+    await hass.async_block_till_done()
+    assert len(manager._listeners) == before
+
+
+async def test_subscribe_unknown_entity_is_not_found(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    await _setup(hass, make_roborock_entry, "a")
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "roborock_dashboard/subscribe_live", "entity_id": "vacuum.nope"}
+    )
+    msg = await client.receive_json()
+    assert not msg["success"]
+    assert msg["error"]["code"] == "not_found"
+
+
+async def test_two_vacuums_answer_independently(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    _, entry, (kitchen, upstairs) = await _setup(hass, make_roborock_entry, "a", "b")
+    manager_of(entry, "b").live.battery = 33
+    manager_of(entry, "a").live.battery = 77
+    client = await hass_ws_client(hass)
+    batteries = {}
+    for eid in (kitchen, upstairs):
+        await client.send_json_auto_id(
+            {"type": "roborock_dashboard/live", "entity_id": eid}
+        )
+        batteries[eid] = (await client.receive_json())["result"]["battery"]
+    assert batteries == {kitchen: 77, upstairs: 33}
+
+    await client.send_json_auto_id(
+        {"type": "roborock_dashboard/subscribe_live", "entity_id": upstairs}
+    )
+    await client.receive_json()
+    await client.receive_json()
+    manager_of(entry, "a")._notify(())
+    manager_of(entry, "b").live.battery = 30
+    manager_of(entry, "b")._notify(())
+    update = await client.receive_json()
+    assert update["event"]["battery"] == 30
+
+
+async def test_requires_authenticated_user(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    from homeassistant.components.websocket_api.const import DOMAIN as WS
+
+    await _setup(hass, make_roborock_entry, "a")
+    handlers = hass.data[WS]
+    for command in ("roborock_dashboard/live", "roborock_dashboard/subscribe_live"):
+        handler, _schema = handlers[command]
+        # Registered through async_response: a coroutine function wrapped into a
+        # task runner, and not marked as unauthenticated.
+        assert not getattr(handler, "_ws_unauth", False)
+        assert handler.__module__.startswith("custom_components.roborock_dashboard")
+
+
+async def _subscribe(client, entity_id: str) -> int:
+    await client.send_json_auto_id(
+        {"type": "roborock_dashboard/subscribe_live", "entity_id": entity_id}
+    )
+    msg_id = (await client.receive_json())["id"]
+    await client.receive_json()  # the first payload
+    return msg_id
+
+
+async def test_subscription_survives_a_manager_reload(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    core, entry, (vacuum_id,) = await _setup(hass, make_roborock_entry, "a")
+    old = manager_of(entry, "a")
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client, vacuum_id)
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    new = manager_of(entry, "a")
+    assert new is not old
+    # The new manager's current payload arrives at once.
+    pushed = await client.receive_json()
+    assert pushed["id"] == msg_id
+    assert pushed["event"] == live_payload(new.live)
+
+    new.live.battery = 11
+    new._notify(())
+    update = await client.receive_json()
+    assert update["id"] == msg_id
+    assert update["event"]["battery"] == 11
+    assert old._listeners == []
+    assert len(new._listeners) >= 1
+
+
+async def test_disconnect_after_reload_leaves_no_listeners(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    _, entry, (vacuum_id,) = await _setup(hass, make_roborock_entry, "a")
+    client = await hass_ws_client(hass)
+    await _subscribe(client, vacuum_id)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    new = manager_of(entry, "a")
+    with_sub = len(new._listeners)
+    await client.close()
+    await hass.async_block_till_done()
+    assert len(new._listeners) == with_sub - 1
+
+
+async def test_other_vacuum_announced_does_not_move_the_subscription(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    core, entry, (vacuum_id,) = await _setup(hass, make_roborock_entry, "a")
+    mine = manager_of(entry, "a")
+    client = await hass_ws_client(hass)
+    await _subscribe(client, vacuum_id)
+    before = len(mine._listeners)
+
+    other = VacuumManager(hass, entry, _vacuum("b"))
+    send_manager_added(hass, entry, other)
+    await hass.async_block_till_done()
+
+    assert len(mine._listeners) == before
+    assert other._listeners == []
+    mine.live.battery = 5
+    mine._notify(())
+    assert (await client.receive_json())["event"]["battery"] == 5
+
+
+async def test_invalid_entity_id_is_rejected(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    await _setup(hass, make_roborock_entry, "a")
+    client = await hass_ws_client(hass)
+    for command in ("live", "subscribe_live"):
+        await client.send_json_auto_id(
+            {"type": f"roborock_dashboard/{command}", "entity_id": "Not An Entity"}
+        )
+        msg = await client.receive_json()
+        assert msg["error"]["code"] == "invalid_format"
