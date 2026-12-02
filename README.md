@@ -15,9 +15,8 @@ Version 0.1.0 is an early skeleton. Today it provides:
 - a placeholder dashboard card, registered automatically.
 
 Planned for later stages, not available yet: the current clean, a list of past
-cleans, a timeline of records, a card in the style of
-[roborock-vacuum-map-card](https://github.com/domidyon/roborock-vacuum-map-card),
-and a map for each record.
+cleans, a timeline of records, a dashboard card showing them, and a map for
+each record.
 
 ## Requirements
 
