@@ -39,6 +39,13 @@ reviewed step.
 2. Download Roborock Dashboard.
 3. Restart Home Assistant.
 
+As a shortcut for step 1, this button opens the repository in HACS. It needs
+[My Home Assistant](https://my.home-assistant.io/) to be configured. In Home
+Assistant 2026.11 and later the Marketplace replaces HACS, and the same link
+should open it there (not verified on 2026.11 yet).
+
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=infy1995&repository=roborock-dashboard&category=integration)
+
 Inclusion in the default HACS catalog is not planned yet.
 
 ## Setup
