@@ -1,12 +1,12 @@
-import importlib.util
+import runpy
+import sys
 from pathlib import Path
 
+import changelog_section
+import pytest
+
 ROOT = Path(__file__).parents[1]
-_spec = importlib.util.spec_from_file_location(
-    "changelog_section", ROOT / "scripts" / "changelog_section.py"
-)
-changelog_section = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(changelog_section)
+SCRIPT = ROOT / "scripts" / "changelog_section.py"
 
 CHANGELOG = """# Changelog
 
@@ -76,3 +76,11 @@ def test_main_fails_for_a_missing_section(tmp_path, capsys):
 def test_main_defaults_to_the_repository_changelog(capsys):
     # The repository changelog has no released section yet.
     assert changelog_section.main(["9.9.9"]) == 1
+
+
+def test_script_entry_point(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "9.9.9"])
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_path(str(SCRIPT), run_name="__main__")
+    assert exit_info.value.code == 1
+    assert "9.9.9" in capsys.readouterr().err

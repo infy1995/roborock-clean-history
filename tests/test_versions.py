@@ -1,15 +1,13 @@
-import importlib.util
 import json
+import runpy
+import sys
 from pathlib import Path
 
+import check_versions
 import pytest
 
 ROOT = Path(__file__).parents[1]
-_spec = importlib.util.spec_from_file_location(
-    "check_versions", ROOT / "scripts" / "check_versions.py"
-)
-check_versions = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(check_versions)
+SCRIPT = ROOT / "scripts" / "check_versions.py"
 
 CHANGELOG_RELEASED = """# Changelog
 
@@ -106,3 +104,11 @@ def test_default_root_is_the_repository(capsys):
 def test_unknown_argument_exits():
     with pytest.raises(SystemExit):
         check_versions.main(["--bogus"], root=ROOT)
+
+
+def test_script_entry_point(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT)])
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_path(str(SCRIPT), run_name="__main__")
+    assert exit_info.value.code == 0
+    assert "Versions consistent" in capsys.readouterr().out
