@@ -474,3 +474,15 @@ async def test_other_vacuum_announced_does_not_move_the_subscription(
     mine._notify(())
     assert (await client.receive_json())["event"]["battery"] == 5
 
+
+async def test_invalid_entity_id_is_rejected(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    await _setup(hass, make_roborock_entry, "a")
+    client = await hass_ws_client(hass)
+    for command in ("live", "subscribe_live"):
+        await client.send_json_auto_id(
+            {"type": f"roborock_dashboard/{command}", "entity_id": "Not An Entity"}
+        )
+        msg = await client.receive_json()
+        assert msg["error"]["code"] == "invalid_format"
