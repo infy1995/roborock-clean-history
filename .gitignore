@@ -5,3 +5,36 @@ __pycache__/
 .ruff_cache/
 node_modules/
 card/dist/
+
+# Python tooling
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+.env
+.env.*
+
+# Node and card build
+npm-debug.log*
+*.tsbuildinfo
+coverage/
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs and scratch
+*.log
+*.diff
+*.orig
+*.rej
+
+# Local tooling (never published)
+.claude/
+.superpowers/
