@@ -11,7 +11,6 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr
 from roborock import RoborockInCleaning
 
 from .const import (
@@ -20,7 +19,6 @@ from .const import (
     DOMAIN,
     MAX_LIVE_INTERVAL,
     MIN_LIVE_INTERVAL,
-    ROBOROCK_DOMAIN,
 )
 from .parsing import CleanTimeline, CleanTimelineEvent, CleanTimelineEventType
 from .source import CleanDataSource, RawCommandSource
@@ -119,13 +117,6 @@ class VacuumManager:
         # Events found when the manager starts mid-clean are not fired.
         self._baseline_pending = False
         _LOGGER.debug("Manager created for vacuum %s", short_id(self.duid))
-
-    @property
-    def device_entry(self) -> dr.DeviceEntry | None:
-        """Return the device registered by the core integration."""
-        return dr.async_get(self.hass).async_get_device(
-            identifiers={(ROBOROCK_DOMAIN, self.duid)}
-        )
 
     @property
     def live_interval(self) -> int:

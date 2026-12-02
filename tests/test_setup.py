@@ -18,6 +18,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.roborock_dashboard import CONFIG_SCHEMA
 from custom_components.roborock_dashboard.const import DOMAIN
+from custom_components.roborock_dashboard.entity import async_get_core_device
 from custom_components.roborock_dashboard.manager import (
     VacuumManager,
     async_get_managers,
@@ -108,18 +109,17 @@ async def test_unload_stops_managers(hass: HomeAssistant, make_roborock_entry) -
     assert entry.state is ConfigEntryState.NOT_LOADED
 
 
-async def test_device_entry_resolves_core_device(
+async def test_core_device_lookup_finds_the_core_device(
     hass: HomeAssistant, make_roborock_entry
 ) -> None:
     roborock_entry = make_roborock_entry([_coordinator("duid1")])
-    manager = VacuumManager(hass, None, _coordinator("duid1"))
-    assert manager.device_entry is None
+    assert async_get_core_device(hass, "duid1") is None
 
     device = dr.async_get(hass).async_get_or_create(
         config_entry_id=roborock_entry.entry_id,
         identifiers={("roborock", "duid1")},
     )
-    assert manager.device_entry == device
+    assert async_get_core_device(hass, "duid1") == device
 
 
 async def test_non_loaded_roborock_entry_is_skipped(
@@ -493,7 +493,8 @@ async def test_entities_wait_for_the_core_device_of_a_late_vacuum(
     assert list(dr.async_get(hass).devices) == []
 
     # Another vacuum's device does not release the entities.
-    _register_core_device(hass, core_entry, "other")
+    other = _register_core_device(hass, core_entry, "other")
+    dr.async_get(hass).async_update_device(other.id, name="Renamed")  # not a creation
     await hass.async_block_till_done()
     assert _our_entities(hass, entry) == []
 
