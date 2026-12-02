@@ -93,3 +93,24 @@ async def test_device_entry_resolves_core_device(
         identifiers={("roborock", "duid1")},
     )
     assert manager.device_entry == device
+
+
+async def test_non_loaded_roborock_entry_is_skipped(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    class Untouchable:
+        @property
+        def v1(self):
+            raise AssertionError("runtime_data of a non-loaded entry was read")
+
+    broken = MockConfigEntry(domain="roborock", state=ConfigEntryState.SETUP_ERROR)
+    broken.add_to_hass(hass)
+    broken.runtime_data = Untouchable()
+    make_roborock_entry([_coordinator("a")])
+
+    entry = await _setup_ours(hass)
+
+    assert entry.state is ConfigEntryState.LOADED
+    assert [m.duid for m in entry.runtime_data] == ["a"]
+
+
