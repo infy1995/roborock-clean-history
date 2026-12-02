@@ -1,0 +1,29 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Roborock Clean History",
+        "description": "Dodaje historię każdego sprzątania (mapę, trasę i statystyki) do odkurzaczy Roborock z oficjalnej integracji. Nie potrzeba konta ani danych logowania."
+      }
+    },
+    "abort": {
+      "no_roborock": "Najpierw skonfiguruj oficjalną integrację Roborock. Ta integracja korzysta z jej odkurzaczy.",
+      "single_instance_allowed": "Integracja jest już skonfigurowana. Możliwa jest tylko jedna konfiguracja."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opcje Roborock Clean History",
+        "data": {
+          "retention_cleans": "Liczba sprzątań do zachowania na odkurzacz",
+          "live_refresh_seconds": "Interwał odświeżania na żywo"
+        },
+        "data_description": {
+          "retention_cleans": "Starsze sprzątania ponad tę liczbę są usuwane z historii (od 10 do 1000).",
+          "live_refresh_seconds": "Jak często odświeżać mapę na żywo, gdy odkurzacz sprząta, w sekundach (od 5 do 120)."
+        }
+      }
+    }
+  }
+}
