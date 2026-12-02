@@ -28,8 +28,12 @@ repository.
 ## Development
 
 Tests run on Linux (WSL) only, with `scripts/wsl_test.sh`. The script creates
-a virtual environment outside the repository and installs the dev
-dependencies.
+a virtual environment outside the repository and installs the pinned dev
+dependencies from `requirements_test.txt`, the same file CI installs. After
+changing the pins, run the script once with `REFRESH=1` to reinstall them into
+the existing virtual environment. `python-roborock` is pinned to the version
+required by the Home Assistant release that the test plugin pins, because the
+integration runs on core's copy of the library.
 
 The test environment uses Python 3.14 (the latest `pytest-homeassistant-custom-component`
 release installs and runs on it, so no older interpreter had to be pinned). Override
