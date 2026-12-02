@@ -1,0 +1,43 @@
+"""Static checks of the release workflow (no YAML parser needed)."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent
+WORKFLOW = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+
+
+def _release_job() -> str:
+    """Return the text of the `release:` job (the last job in the file)."""
+    return WORKFLOW.split("\n  release:\n", 1)[1]
+
+
+def _create_step() -> str:
+    """Return the `gh release create` step of the release job."""
+    step = _release_job().split("- name: Create the GitHub release", 1)[1]
+    assert "gh release create" in step
+    return step
+
+
+def test_release_notes_are_curated_section_plus_generated_list() -> None:
+    """The curated notes file stays on top; GitHub appends its generated list."""
+    step = _create_step()
+    assert "--notes-file release-notes.md" in step
+    assert "--generate-notes" in step
+
+
+def test_only_the_release_job_can_write() -> None:
+    """`contents: write` exists once, in the owner-only release job."""
+    assert WORKFLOW.count("contents: write") == 1
+    assert "contents: write" in _release_job()
+    assert re.search(r"^permissions:\n  contents: read\n", WORKFLOW, re.M)
+    assert "github.actor == github.repository_owner" in _release_job()
+
+
+def test_release_step_interpolates_no_expressions_in_run() -> None:
+    """Values reach the shell through env, never through `${{ }}` in `run:`."""
+    step = _create_step()
+    run_block = step.split("run:", 1)[1]
+    assert "${{" not in run_block

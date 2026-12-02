@@ -14,6 +14,8 @@ changes bump the minor version.
 - BREAKING: renamed from Roborock Clean History to Roborock Dashboard (new
   domain `roborock_dashboard`, card `roborock-dashboard-card`, repository
   `roborock-dashboard`); see the upgrade steps in the README.
+- Release notes now list the merged pull requests (titles, authors, new
+  contributors, full changelog link) below the changelog section.
 
 ### Added
 
