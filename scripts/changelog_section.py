@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--file", type=Path, default=CHANGELOG)
     args = parser.parse_args(argv)
 
-    section = extract_section(args.file.read_text(), args.version)
+    section = extract_section(args.file.read_text(encoding="utf-8"), args.version)
     if section is None:
         print(f"No changelog section for {args.version}", file=sys.stderr)
         return 1

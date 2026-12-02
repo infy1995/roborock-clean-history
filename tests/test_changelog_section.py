@@ -86,7 +86,8 @@ def test_main_fails_for_a_missing_section(tmp_path, capsys):
 
 
 def test_main_defaults_to_the_repository_changelog(capsys):
-    # The repository changelog has no released section yet.
+    # No release will ever have version 9.9.9, so the repository changelog has no
+    # such section whatever it contains (this test must survive the first release).
     assert changelog_section.main(["9.9.9"]) == 1
 
 
