@@ -60,22 +60,31 @@ the API are unstable the version stays at 0.x, and breaking changes bump the
 minor version. Commits follow Conventional Commits so the changelog can be
 written from them; `CHANGELOG.md` uses the Keep a Changelog format.
 
-`scripts/check_versions.py` checks that `version` in `manifest.json`, `version`
-in `card/package.json` and the newest released heading in `CHANGELOG.md` agree.
-While the changelog has no released section yet it is not compared; once one
-exists it must match. CI runs the check, and the release workflow runs it with
+The version lives in one place, `version` in
+`custom_components/roborock_clean_history/manifest.json`. The card build reads
+it from there (`card/package.json` keeps a fixed private `0.0.0`).
+`scripts/check_versions.py` checks that it agrees with the newest released
+heading in `CHANGELOG.md`; while the changelog has no released section yet it
+is not compared. CI runs the check, and the release workflow runs it with
 `--tag`, which also requires a released changelog section equal to the tag.
 
-Releasing is bumping the version; no tag is created by hand. To release:
+Releasing is bumping the version; no tag is created by hand. To release, with
+your changes already listed under `## [Unreleased]` in `CHANGELOG.md`:
 
-1. Bump `version` in `custom_components/roborock_clean_history/manifest.json`
-   and in `card/package.json` to the same new version (for the card, run
-   `npm version X.Y.Z --no-git-tag-version` in `card/`, in WSL).
-2. In `CHANGELOG.md`, move the `## [Unreleased]` entries under a new
-   `## [X.Y.Z] - date` heading and leave a fresh, empty `## [Unreleased]`.
-3. Optionally run `scripts/wsl_test.sh` and `scripts/wsl_card.sh` as a local
-   check; the release workflow builds the bundle itself and it is not committed.
-4. Commit as `chore(release): X.Y.Z` and merge to `main`.
+1. Run the bump script (here for 0.2.0), in WSL:
+
+   ```powershell
+   wsl -- bash -lc 'cd /mnt/c/Github/roborock-clean-history && python3 scripts/bump_version.py 0.2.0'
+   ```
+
+   It checks that the version is a plain `X.Y.Z` greater than the current one,
+   writes it to `manifest.json`, moves the `## [Unreleased]` entries under a
+   new `## [0.2.0] - <today>` heading, leaves a fresh, empty
+   `## [Unreleased]` on top and prints the commit message. It refuses, and
+   changes nothing, when `## [Unreleased]` has no entries.
+2. Review the changes to `CHANGELOG.md` and `manifest.json`.
+3. Commit as `chore(release): 0.2.0` and merge to `main`. The workflow does the
+   rest.
 
 Tags are plain `vX.Y.Z`. Pre-release tags such as `v0.1.0-rc.1` are not
 supported and fail the version check by design (HACS needs a real release, so
@@ -92,6 +101,11 @@ red build ships nothing. A second job, the only one with write access, then
 creates the GitHub release `vX.Y.Z` (and the tag, on the merged commit) with the
 zip and the notes. HACS installs the zip (`zip_release` in `hacs.json`), so the
 bundle never has to be committed.
+
+GitHub keeps only one pending run per concurrency group, so a newer release run
+replaces one that is still waiting behind a running one. Avoid pushing several
+version bumps within a few minutes; a lost run is retried with "Run workflow"
+(below).
 
 If a release fails part-way (for example a flaky step), fix the cause and use
 "Run workflow" on `main` in the Actions tab to retry; it releases the version
