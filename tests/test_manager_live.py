@@ -221,15 +221,24 @@ async def test_status_errors_never_reach_core(
 
 
 async def test_listener_removed_on_unsubscribe(hass: HomeAssistant) -> None:
-    manager, _, _ = make_manager(hass)
-    remove = manager.add_live_listener(lambda *args: None)
-    other = manager.add_live_listener(lambda *args: None)
-    assert len(manager._listeners) == 2
+    manager, _, _ = make_live_manager(
+        hass, [make_timeline(1), make_timeline(2), make_timeline(3)]
+    )
+    first: list[Any] = []
+    second: list[Any] = []
+    remove = manager.add_live_listener(lambda *args: first.append(args))
+    other = manager.add_live_listener(lambda *args: second.append(args))
+    await manager.async_refresh_live(force=True)
+    assert (len(first), len(second)) == (1, 1)
+
     remove()
     remove()  # removing twice is harmless
-    assert len(manager._listeners) == 1
+    await manager.async_refresh_live(force=True)
+    assert (len(first), len(second)) == (1, 2)
+
     other()
-    assert manager._listeners == []
+    await manager.async_refresh_live(force=True)
+    assert (len(first), len(second)) == (1, 2)
 
 
 # --- live refresh -----------------------------------------------------------
@@ -565,16 +574,18 @@ async def test_stop_cancels_inflight_refresh_and_unsubscribes(
     await manager.async_start()
     status.update(**ACTIVE)
     await asyncio.sleep(0)
-    task = manager._task
-    assert task is not None
+    assert len(source.calls) == 1
 
     await manager.async_stop()
-    assert task.cancelled()
     assert source.cancelled
-    assert manager._task is None
     assert status.callbacks == []
     assert calls == []
+
+    # Stopped: no further request and no listener, even when asked.
+    await manager.async_refresh_live(force=True)
+    await settle(hass)
     assert len(source.calls) == 1
+    assert calls == []
 
 
 async def test_stop_before_start_finished_is_safe(
@@ -608,7 +619,12 @@ async def test_cancelled_waiter_cancels_its_request(
         await waiter
     await asyncio.sleep(0)
     assert source.cancelled
-    assert manager._task is None
+
+    # The request slot is free again.
+    source.gate = None
+    await manager.async_refresh_live(force=True)
+    assert len(source.calls) == 2
+    assert len(manager.live.timeline.events) == 3
 
 
 # --- failures ---------------------------------------------------------------
