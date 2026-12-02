@@ -99,7 +99,7 @@
           "object_move": "Object moved",
           "task_end": "Task end",
           "clean_resume": "Clean resume",
-          "unknown": "Unknown"
+          "unknown_event": "Unknown event"
         }
       },
       "live_timeline_events": {

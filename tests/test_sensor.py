@@ -8,6 +8,7 @@ from homeassistant.helpers import entity_registry as er
 
 from custom_components.roborock_dashboard.parsing import (
     CleanTimeline,
+    CleanTimelineEvent,
     CleanTimelineEventType,
     CleanTimelineField,
 )
@@ -146,3 +147,29 @@ async def test_sensors_unregister_listeners_on_unload(
     assert len(manager._listeners) == 3  # event entity and two sensors
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert manager._listeners == []
+
+
+async def test_unrecognised_event_type_is_not_the_unknown_state(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    make_roborock_entry([_coordinator("a")])
+    entry = await setup_ours(hass)
+    odd = CleanTimelineEvent(
+        time=BASE,
+        event_type=CleanTimelineEventType(9999),
+        raw_type=9999,
+        values={},
+    )
+    manager = manager_of(entry, "a")
+    manager.live = replace(
+        manager.live, timeline=CleanTimeline(BASE, [odd]), last_event=odd
+    )
+    manager._notify(())
+    await hass.async_block_till_done()
+
+    state = _state(hass, LAST)
+    assert state.state == "unknown_event"
+    assert state.state != STATE_UNKNOWN
+    registry = er.async_get(hass).async_get(entity_id(hass, "sensor", "a", LAST))
+    assert "unknown_event" in registry.capabilities["options"]
+    assert "unknown" not in registry.capabilities["options"]

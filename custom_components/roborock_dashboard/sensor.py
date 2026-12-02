@@ -24,6 +24,11 @@ from .parsing import CleanTimelineEvent
 type Snapshot = tuple[Any, dict[str, Any]]
 
 
+# The event type "unknown" would read as Home Assistant's unknown state.
+def _option(event_type: str) -> str:
+    return "unknown_event" if event_type == "unknown" else event_type
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: DashboardConfigEntry,
@@ -79,7 +84,7 @@ class LastCleanEventSensor(_TimelineSensor):
     """The type of the latest event of the live clean timeline."""
 
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = EVENT_TYPES
+    _attr_options = [_option(name) for name in EVENT_TYPES]
 
     def __init__(self, manager: VacuumManager, device: DeviceEntry) -> None:
         super().__init__(manager, "last_clean_event", device)
@@ -87,7 +92,7 @@ class LastCleanEventSensor(_TimelineSensor):
     def _take(self, live: LiveClean) -> Snapshot:
         event = live.last_event if live.supports_live else None
         return (
-            None if event is None else event.event_type.name,
+            None if event is None else _option(event.event_type.name),
             {
                 "event_time": None
                 if event is None

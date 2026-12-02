@@ -99,7 +99,7 @@
           "object_move": "Przesunięcie obiektu",
           "task_end": "Koniec zadania",
           "clean_resume": "Wznowienie sprzątania",
-          "unknown": "Nieznane"
+          "unknown_event": "Nieznane zdarzenie"
         }
       },
       "live_timeline_events": {

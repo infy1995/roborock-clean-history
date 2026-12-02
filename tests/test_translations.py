@@ -53,7 +53,7 @@ def test_translations_exist_for_entities_in_en_and_pl(name: str) -> None:
 
     last_event = entity["sensor"]["last_clean_event"]
     assert last_event["name"]
-    assert set(last_event["state"]) == event_types
+    assert set(last_event["state"]) == (event_types - {"unknown"}) | {"unknown_event"}
     assert all(last_event["state"].values())
     assert entity["sensor"]["live_timeline_events"]["name"]
 
