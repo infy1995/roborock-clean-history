@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -99,6 +101,15 @@ class VacuumManager:
         self._listeners: list[LiveListener] = []
         self._unsubscribe_status: Callable[[], None] | None = None
         self._stopped = False
+        # The one refresh in flight, if any (a request per vacuum at a time).
+        self._task: asyncio.Task[None] | None = None
+        # Set when an attempt starts, so failed attempts are throttled too.
+        self._last_refresh: float | None = None
+        self._was_active = False
+        # One more refresh after the activity ends, for the closing events.
+        self._final_pending = False
+        # Events found when the manager starts mid-clean are not fired.
+        self._baseline_pending = False
         _LOGGER.debug("Manager created for vacuum %s", short_id(self.duid))
 
     @property
@@ -162,7 +173,11 @@ class VacuumManager:
         status = self.coordinator.properties_api.status
         self._unsubscribe_status = status.add_update_listener(self._on_status)
         self.live = replace(self.live, **self._status_fields())
+        self._was_active = self.live.active
         _LOGGER.debug("Manager for %s started", short_id(self.duid))
+        if self._was_active:
+            self._baseline_pending = True
+            await self._wait_for(self._schedule())
 
     @callback
     def _on_status(self) -> None:
@@ -170,7 +185,22 @@ class VacuumManager:
         if self._stopped:
             return
         try:
-            self.live = replace(self.live, **self._status_fields())
+            fields = self._status_fields()
+            was_active, active = self._was_active, fields["active"]
+            self._was_active = active
+            if active and not was_active:
+                # A new clean must not inherit the previous clean's events.
+                self.live = replace(
+                    self.live,
+                    timeline=CleanTimeline(None, []),
+                    last_event=None,
+                    room_id=None,
+                )
+                self._baseline_pending = False
+            elif was_active and not active:
+                self._final_pending = True
+            self.live = replace(self.live, **fields)
+            self._schedule()
         except Exception as err:  # never raise into core
             _LOGGER.debug(
                 "Status update of %s ignored: %s",
@@ -178,12 +208,102 @@ class VacuumManager:
                 type(err).__name__,
             )
 
+    async def async_refresh_live(self, force: bool = False) -> None:
+        """Refresh the live timeline now, if the throttle and state allow it.
+
+        ``force`` skips the throttle and the active check, not the one-request
+        limit or the support check.
+        """
+        await self._wait_for(self._schedule(force))
+
+    async def _wait_for(self, task: asyncio.Task[None] | None) -> None:
+        if task is None:
+            return
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError:
+            task.cancel()
+            raise
+
+    def _schedule(self, force: bool = False) -> asyncio.Task[None] | None:
+        """Decide synchronously whether to refresh and start at most one task."""
+        if self._stopped or self._task is not None or not self.source.supports_live:
+            return None
+        final = self._final_pending
+        if not (force or final or self.live.active):
+            return None
+        now = time.monotonic()
+        if (
+            not (force or final)
+            and self._last_refresh is not None
+            and now - self._last_refresh < self.live_interval
+        ):
+            return None
+        self._last_refresh = now
+        self._final_pending = False
+        task = self.entry.async_create_background_task(
+            self.hass, self._refresh(), f"{DOMAIN} live timeline {short_id(self.duid)}"
+        )
+        # Home Assistant starts tasks eagerly, so one may already be done here.
+        if not task.done():
+            self._task = task
+            task.add_done_callback(self._refresh_done)
+        return task
+
+    def _refresh_done(self, task: asyncio.Task[None]) -> None:
+        if self._task is task:
+            self._task = None
+
+    async def _refresh(self) -> None:
+        """Fetch the live timeline and publish it; failures keep the old state."""
+        previous = self.live.timeline
+        # A timeline without a begin is empty: ask from scratch.
+        current = previous if previous.begin is not None else None
+        try:
+            timeline = await self.source.live_timeline(current)
+        except Exception as err:
+            _LOGGER.debug(
+                "Live timeline refresh of %s failed: %s",
+                short_id(self.duid),
+                type(err).__name__,
+            )
+            return
+        if self._baseline_pending:
+            fired: tuple[CleanTimelineEvent, ...] = ()
+            self._baseline_pending = False
+        elif timeline.begin != previous.begin:
+            fired = tuple(timeline.events)
+        else:
+            fired = tuple(timeline.events[len(previous.events) :])
+        self.live = replace(
+            self.live,
+            **self._status_fields(),
+            timeline=timeline,
+            last_event=timeline.events[-1] if timeline.events else None,
+            room_id=_room_id(timeline),
+        )
+        _LOGGER.debug(
+            "Live timeline of %s: %d events, %d new",
+            short_id(self.duid),
+            len(timeline.events),
+            len(fired),
+        )
+        for listener in tuple(self._listeners):
+            try:
+                listener(self.live, fired)
+            except Exception:
+                _LOGGER.exception("A live clean listener failed")
+
     async def async_stop(self) -> None:
         """Stop collecting. Safe to call more than once or before the start ends."""
         self._stopped = True
         unsubscribe, self._unsubscribe_status = self._unsubscribe_status, None
         if unsubscribe is not None:
             unsubscribe()
+        task, self._task = self._task, None
+        if task is not None:
+            task.cancel()
+            await asyncio.wait({task})
         _LOGGER.debug("Manager for %s stopped", short_id(self.duid))
 
 

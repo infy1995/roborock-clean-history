@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from types import SimpleNamespace
 from typing import Any
@@ -7,6 +8,7 @@ from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from roborock import RoborockInCleaning, RoborockStateCode
 
+from custom_components.roborock_dashboard import manager as manager_module
 from custom_components.roborock_dashboard.const import DOMAIN
 from custom_components.roborock_dashboard.manager import (
     LiveClean,
@@ -20,10 +22,13 @@ from custom_components.roborock_dashboard.parsing import (
 )
 from tests.live_helpers import (
     ACTIVE,
+    IDLE,
     FakeStatus,
     make_properties_api,
+    make_timeline,
     room_event,
 )
+from tests.timeline_helpers import BASE
 
 PACKAGE = "custom_components.roborock_dashboard"
 DUID = "duid-live-1234"
@@ -215,3 +220,370 @@ async def test_listener_removed_on_unsubscribe(hass: HomeAssistant) -> None:
     assert len(manager._listeners) == 1
     other()
     assert manager._listeners == []
+
+
+# --- live refresh -----------------------------------------------------------
+
+
+class FakeSource:
+    """A ``CleanDataSource`` serving queued timelines (or raising queued errors)."""
+
+    supports_history = False
+
+    def __init__(self, results: list[Any], *, supports_live: bool = True) -> None:
+        self.supports_live = supports_live
+        self.results = list(results)
+        self.calls: list[CleanTimeline | None] = []
+        self.gate: asyncio.Event | None = None
+        self.cancelled = False
+
+    async def live_timeline(self, current: CleanTimeline | None) -> CleanTimeline:
+        self.calls.append(current)
+        if self.gate is not None:
+            try:
+                await self.gate.wait()
+            except asyncio.CancelledError:
+                self.cancelled = True
+                raise
+        result = self.results.pop(0)
+        if isinstance(result, BaseException):
+            raise result
+        return result
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """A controllable ``time`` for the throttle of the manager."""
+    fake = SimpleNamespace(now=1000.0)
+    fake.monotonic = lambda: fake.now
+    monkeypatch.setattr(manager_module, "time", fake)
+    return fake
+
+
+def make_live_manager(
+    hass: HomeAssistant,
+    results: list[Any],
+    status: FakeStatus | None = None,
+    *,
+    supports_live: bool = True,
+    options: dict[str, Any] | None = None,
+) -> tuple[VacuumManager, FakeStatus, FakeSource]:
+    manager, status, _ = make_manager(hass, status, options=options)
+    source = FakeSource(results, supports_live=supports_live)
+    manager.source = source
+    return manager, status, source
+
+
+async def settle(hass: HomeAssistant) -> None:
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+def record(manager: VacuumManager) -> list[tuple[LiveClean, tuple[Any, ...]]]:
+    calls: list[tuple[LiveClean, tuple[Any, ...]]] = []
+    manager.add_live_listener(lambda live, events: calls.append((live, events)))
+    return calls
+
+
+async def test_status_update_triggers_refresh_when_active_and_supported(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    timeline = make_timeline(3)
+    manager, status, source = make_live_manager(hass, [timeline])
+    calls = record(manager)
+    await manager.async_start()
+    assert source.calls == []
+
+    status.update(**ACTIVE, battery=90, clean_area=2_000_000, clean_time=30)
+    await settle(hass)
+
+    assert source.calls == [None]
+    assert manager.live.timeline is timeline
+    assert manager.live.last_event is timeline.events[-1]
+    assert (manager.live.battery, manager.live.area_m2) == (90, 2.0)
+    assert len(calls) == 1
+    live, fired = calls[0]
+    assert live is manager.live
+    assert fired == tuple(timeline.events)
+    await manager.async_stop()
+
+
+async def test_refresh_is_throttled(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, status, source = make_live_manager(
+        hass, [make_timeline(1), make_timeline(2)]
+    )
+    await manager.async_start()
+    status.update(**ACTIVE)
+    await settle(hass)
+    clock.now += 14.9
+    status.update(**ACTIVE)
+    status.update(**ACTIVE)
+    await settle(hass)
+    assert len(source.calls) == 1
+
+    clock.now += 0.1
+    status.update(**ACTIVE)
+    await settle(hass)
+    assert len(source.calls) == 2
+    assert len(manager.live.timeline.events) == 2
+    await manager.async_stop()
+
+
+async def test_option_interval_drives_the_throttle(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, status, source = make_live_manager(
+        hass,
+        [make_timeline(1), make_timeline(2)],
+        options={"live_refresh_seconds": 30.0},
+    )
+    await manager.async_start()
+    status.update(**ACTIVE)
+    await settle(hass)
+    clock.now += 29
+    status.update(**ACTIVE)
+    await settle(hass)
+    assert len(source.calls) == 1
+    clock.now += 1
+    status.update(**ACTIVE)
+    await settle(hass)
+    assert len(source.calls) == 2
+    await manager.async_stop()
+
+
+async def test_no_request_when_not_supported(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, status, source = make_live_manager(hass, [], supports_live=False)
+    await manager.async_start()
+    status.update(**ACTIVE)
+    status.update(**IDLE)
+    await manager.async_refresh_live(force=True)
+    await settle(hass)
+    assert source.calls == []
+    assert manager.live.supports_live is False
+    await manager.async_stop()
+
+
+async def test_no_request_when_idle(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, status, source = make_live_manager(hass, [])
+    await manager.async_start()
+    status.update(**IDLE)
+    status.update(in_cleaning=None, state=None)
+    await settle(hass)
+    assert source.calls == []
+    await manager.async_stop()
+
+
+async def test_final_refresh_after_activity_ends(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, status, source = make_live_manager(
+        hass, [make_timeline(3), make_timeline(5)]
+    )
+    calls = record(manager)
+    await manager.async_start()
+    status.update(**ACTIVE)
+    await settle(hass)
+    status.update(**IDLE)  # no time has passed: the final refresh is not throttled
+    await settle(hass)
+    assert len(source.calls) == 2
+    assert [len(events) for _, events in calls] == [3, 2]
+    assert manager.live.active is False
+
+    for _ in range(3):
+        clock.now += 60
+        status.update(**IDLE)
+    await settle(hass)
+    assert len(source.calls) == 2
+    await manager.async_stop()
+
+
+async def test_final_refresh_waits_for_the_request_in_flight(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, status, source = make_live_manager(
+        hass, [make_timeline(3), make_timeline(5)]
+    )
+    source.gate = asyncio.Event()
+    await manager.async_start()
+    status.update(**ACTIVE)
+    await asyncio.sleep(0)
+    status.update(**ACTIVE)  # still in flight: nothing else is requested
+    status.update(**IDLE)
+    assert len(source.calls) == 1
+
+    source.gate.set()
+    await settle(hass)
+    assert len(source.calls) == 1
+    status.update(**IDLE)  # the next update picks the final refresh up
+    await settle(hass)
+    assert len(source.calls) == 2
+    assert len(manager.live.timeline.events) == 5
+    await manager.async_stop()
+
+
+async def test_baseline_events_are_not_fired(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, status, source = make_live_manager(
+        hass, [make_timeline(10), make_timeline(12)], FakeStatus(**ACTIVE)
+    )
+    calls = record(manager)
+    await manager.async_start()
+    assert source.calls == [None]
+    assert len(calls) == 1
+    assert calls[0][1] == ()
+    assert len(manager.live.timeline.events) == 10
+    assert manager.live.last_event is manager.live.timeline.events[-1]
+
+    clock.now += 15
+    status.update(**ACTIVE)
+    await settle(hass)
+    assert source.calls[1] is calls[0][0].timeline
+    assert [e.time for e in calls[1][1]] == [BASE + 10, BASE + 11]
+    await manager.async_stop()
+
+
+async def test_new_clean_fires_all_events_and_resets_baseline(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    other = BASE + 900
+    manager, status, _ = make_live_manager(
+        hass,
+        [make_timeline(4), make_timeline(2, other), make_timeline(3, other)],
+        FakeStatus(**ACTIVE),
+    )
+    calls = record(manager)
+    await manager.async_start()
+    assert calls[0][1] == ()
+
+    clock.now += 15
+    status.update(**ACTIVE)
+    await settle(hass)
+    assert len(calls[1][1]) == 2  # a different begin: everything is new
+    assert manager.live.timeline.begin == other
+
+    clock.now += 15
+    status.update(**ACTIVE)
+    await settle(hass)
+    assert [e.time for e in calls[2][1]] == [other + 2]
+    await manager.async_stop()
+
+
+async def test_new_clean_starts_from_an_empty_timeline(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, status, source = make_live_manager(
+        hass, [make_timeline(5), make_timeline(5), make_timeline(2, BASE + 900)]
+    )
+    calls = record(manager)
+    await manager.async_start()
+    status.update(**ACTIVE)
+    await settle(hass)
+    status.update(**IDLE)
+    await settle(hass)
+    assert source.calls[1] is not None  # the closing refresh is incremental
+
+    clock.now += 15
+    source.gate = asyncio.Event()
+    status.update(**ACTIVE)
+    await asyncio.sleep(0)
+    assert source.calls[2] is None
+    assert manager.live.timeline.events == []
+    assert manager.live.last_event is None
+    source.gate.set()
+    await settle(hass)
+    assert len(manager.live.timeline.events) == 2
+    assert len(calls[-1][1]) == 2
+    await manager.async_stop()
+
+
+async def test_room_id_follows_the_refreshed_timeline(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    enter = CleanTimelineEventType.segment_enter
+    end = CleanTimelineEventType.segment_clean_end
+    timeline = CleanTimeline(BASE, [room_event(enter, 6, BASE)])
+    longer = CleanTimeline(BASE, [*timeline.events, room_event(end, 6, BASE + 5)])
+    manager, status, _ = make_live_manager(hass, [timeline, longer])
+    await manager.async_start()
+    status.update(**ACTIVE)
+    await settle(hass)
+    assert manager.live.room_id == 6
+    clock.now += 15
+    status.update(**ACTIVE)
+    await settle(hass)
+    assert manager.live.room_id is None
+    await manager.async_stop()
+
+
+async def test_forced_refresh_runs_while_idle_without_the_throttle(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, _, source = make_live_manager(hass, [make_timeline(1), make_timeline(2)])
+    await manager.async_refresh_live()
+    assert source.calls == []
+    await manager.async_refresh_live(force=True)
+    await manager.async_refresh_live(force=True)
+    assert len(source.calls) == 2
+    assert len(manager.live.timeline.events) == 2
+
+
+async def test_stop_cancels_inflight_refresh_and_unsubscribes(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, status, source = make_live_manager(hass, [make_timeline(3)])
+    calls = record(manager)
+    source.gate = asyncio.Event()
+    await manager.async_start()
+    status.update(**ACTIVE)
+    await asyncio.sleep(0)
+    task = manager._task
+    assert task is not None
+
+    await manager.async_stop()
+    assert task.cancelled()
+    assert source.cancelled
+    assert manager._task is None
+    assert status.callbacks == []
+    assert calls == []
+    assert len(source.calls) == 1
+
+
+async def test_stop_before_start_finished_is_safe(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, status, source = make_live_manager(
+        hass, [make_timeline(3)], FakeStatus(**ACTIVE)
+    )
+    source.gate = asyncio.Event()
+    start = hass.async_create_task(manager.async_start())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert len(source.calls) == 1  # the baseline request is in flight
+
+    await manager.async_stop()
+    await start  # the start ends quietly instead of raising
+    assert source.cancelled
+    assert status.callbacks == []
+    assert manager.live.timeline.events == []
+
+
+async def test_cancelled_waiter_cancels_its_request(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, _, source = make_live_manager(hass, [make_timeline(3)])
+    source.gate = asyncio.Event()
+    waiter = hass.async_create_task(manager.async_refresh_live(force=True))
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    waiter.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiter
+    await asyncio.sleep(0)
+    assert source.cancelled
+    assert manager._task is None
