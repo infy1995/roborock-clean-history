@@ -22,7 +22,6 @@ OLD_NAMES = (
 )
 NEW_DOMAIN = "roborock_dashboard"
 NEW_ZIP = f"{NEW_DOMAIN}.zip"
-UPGRADE_HEADING = "## Upgrading from Roborock Clean History"
 
 # The changelog keeps the released history; this file lists the old names.
 ALLOWED_FILES = {"CHANGELOG.md", "tests/test_rename_guard.py"}
@@ -75,21 +74,8 @@ def _read_text(relative: str) -> str | None:
         return None
 
 
-def _upgrade_section(readme: str) -> str:
-    """Return the README upgrade section: from its heading to the next `## `."""
-    start = readme.index(UPGRADE_HEADING)
-    following = re.search(r"^## ", readme[start + len(UPGRADE_HEADING) :], re.M)
-    if following is None:
-        return readme[start:]
-    return readme[start : start + len(UPGRADE_HEADING) + following.start()]
-
-
 def test_no_old_project_name_remains() -> None:
-    """Only the changelog, the upgrade section and this guard name the old project."""
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert UPGRADE_HEADING in readme.splitlines()
-    section = _upgrade_section(readme)
-
+    """Only the changelog and this guard name the old project."""
     offenders: list[str] = []
     for relative in _tracked_files():
         if relative in ALLOWED_FILES:
@@ -97,8 +83,6 @@ def test_no_old_project_name_remains() -> None:
         text = _read_text(relative)
         if text is None:
             continue
-        if relative == "README.md":
-            text = text.replace(section, "")
         offenders.extend(
             f"{relative}: {old}" for old in OLD_NAMES if old in text or old in relative
         )

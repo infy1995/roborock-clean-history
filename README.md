@@ -79,29 +79,6 @@ type: custom:roborock-dashboard-card
 
 For now this shows a placeholder with the version number.
 
-## Upgrading from Roborock Clean History
-
-The project was renamed from Roborock Clean History to Roborock Dashboard in
-version 0.2.0, with a new integration domain (`roborock_dashboard`), a new card
-(`roborock-dashboard-card`) and a new repository. Nothing was stored yet, so
-there is no data to migrate. To switch:
-
-1. Settings > Devices & services > Roborock Clean History: delete the
-   integration.
-2. Settings > Dashboards > Resources (advanced mode): delete the old
-   `/roborock_clean_history/...` resource if it is still listed.
-3. In HACS (or the Marketplace), remove (uninstall) the downloaded Roborock
-   Clean History, or delete the folder `custom_components/roborock_clean_history`
-   by hand, then restart Home Assistant. Removing only the repository entry
-   leaves the old integration installed.
-4. In HACS (or the Marketplace), remove the old custom repository entry
-   (`https://github.com/infy1995/roborock-clean-history`), add
-   `https://github.com/infy1995/roborock-dashboard` (category Integration),
-   download Roborock Dashboard and restart Home Assistant.
-5. Settings > Devices & services > Add integration: add Roborock Dashboard.
-6. In your dashboards, change `type: custom:roborock-clean-history-card` to
-   `type: custom:roborock-dashboard-card`.
-
 ## Privacy and how it works
 
 The integration reads the data the core Roborock integration already holds
