@@ -43,7 +43,7 @@ def _number(minimum: int, maximum: int, unit: str) -> NumberSelector:
     )
 
 
-class CleanHistoryConfigFlow(ConfigFlow, domain=DOMAIN):
+class DashboardConfigFlow(ConfigFlow, domain=DOMAIN):
     """Confirm-only flow; settings live in the options.
 
     ``single_config_entry`` in the manifest makes core reject a second entry
@@ -65,10 +65,10 @@ class CleanHistoryConfigFlow(ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
-        return CleanHistoryOptionsFlow()
+        return DashboardOptionsFlow()
 
 
-class CleanHistoryOptionsFlow(OptionsFlow):
+class DashboardOptionsFlow(OptionsFlow):
     """Retention and live refresh interval."""
 
     async def async_step_init(
