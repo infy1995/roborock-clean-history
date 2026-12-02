@@ -1,10 +1,11 @@
 import { defineConfig } from 'vitest/config';
-import pkg from './package.json' with { type: 'json' };
+// The manifest is the single source of truth for the version.
+import manifest from '../custom_components/roborock_clean_history/manifest.json' with { type: 'json' };
 
 export default defineConfig(({ command }) => ({
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
   define: {
-    __CARD_VERSION__: JSON.stringify(pkg.version),
+    __CARD_VERSION__: JSON.stringify(manifest.version),
     ...(command === 'build' ? { 'process.env.NODE_ENV': JSON.stringify('production') } : {}),
   },
   build: {
