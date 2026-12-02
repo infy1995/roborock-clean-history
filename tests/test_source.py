@@ -9,7 +9,6 @@ import pytest
 from custom_components.roborock_clean_history.parsing import (
     CleanTimeline,
     CleanTimelineParseError,
-    parse_timeline_page,
 )
 from custom_components.roborock_clean_history.source import (
     CleanDataSource,
@@ -17,31 +16,9 @@ from custom_components.roborock_clean_history.source import (
     RawCommandSource,
 )
 from tests.contract import assert_live_timeline_contract
+from tests.timeline_helpers import BASE, page, stored
 
 FIXTURE = Path(__file__).parent / "fixtures" / "live_timeline_page.json"
-BASE = 1_700_000_000
-
-
-def event(time: int, raw_type: int = 11) -> dict[str, Any]:
-    return {"t": time, "i": raw_type, "e": '{"1":72}'}
-
-
-def page(
-    offset: int,
-    count: int,
-    *,
-    begin: int = BASE,
-    more: int = 0,
-    need_clear: int = 0,
-) -> dict[str, Any]:
-    return {
-        "begin": begin,
-        "from": offset,
-        "num": count,
-        "more": more,
-        "need_clear": need_clear,
-        "events": [event(begin + offset + i) for i in range(count)],
-    }
 
 
 def make_api(
@@ -58,11 +35,6 @@ def make_api(
 def make_source(pages: list[dict[str, Any]]) -> RawCommandSource:
     api, _ = make_api(pages, is_clean_time_line_supported=True)
     return RawCommandSource(api)
-
-
-def stored(count: int, begin: int = BASE) -> CleanTimeline:
-    parsed = parse_timeline_page(page(0, count, begin=begin))
-    return CleanTimeline(begin=parsed.begin, events=list(parsed.events))
 
 
 def test_unsupported_error_is_a_plain_exception() -> None:
