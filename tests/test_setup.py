@@ -1,12 +1,27 @@
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.roborock_clean_history.manager import CleanHistoryManager
+from custom_components.roborock_clean_history.const import DOMAIN
+from custom_components.roborock_clean_history.manager import (
+    CleanHistoryManager,
+    async_get_managers,
+)
 
 
 def _coordinator(duid: str, device_info: dict | None = None) -> SimpleNamespace:
     return SimpleNamespace(duid=duid, device_info=device_info or {}, config_entry=None)
+
+
+async def _setup_ours(hass: HomeAssistant) -> MockConfigEntry:
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
 
 
 async def test_manager_name_falls_back_to_duid(hass: HomeAssistant) -> None:
@@ -15,3 +30,51 @@ async def test_manager_name_falls_back_to_duid(hass: HomeAssistant) -> None:
     assert named.device_name == "Robo"
     assert unnamed.device_name == "duid2"
     assert unnamed.duid == "duid2"
+
+
+async def test_setup_creates_one_manager_per_v1_coordinator(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    make_roborock_entry([_coordinator("a"), _coordinator("b")])
+    entry = await _setup_ours(hass)
+    assert entry.state is ConfigEntryState.LOADED
+    assert len(entry.runtime_data) == 2
+    assert [m.duid for m in async_get_managers(hass)] == ["a", "b"]
+
+
+async def test_setup_without_roborock_entry_is_not_ready(hass: HomeAssistant) -> None:
+    entry = await _setup_ours(hass)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+
+
+async def test_only_v1_coordinators_are_used(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    roborock_entry = make_roborock_entry([_coordinator("a")])
+    roborock_entry.runtime_data.a01 = [object()]
+    roborock_entry.runtime_data.b01 = [object()]
+    entry = await _setup_ours(hass)
+    assert len(entry.runtime_data) == 1
+
+
+async def test_reload_when_roborock_entry_reloads(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    roborock_entry = make_roborock_entry([_coordinator("a")])
+    entry = await _setup_ours(hass)
+    with patch.object(
+        hass.config_entries, "async_reload", AsyncMock(return_value=True)
+    ) as reload_mock:
+        await roborock_entry._async_process_on_unload(hass)
+        await hass.async_block_till_done()
+    reload_mock.assert_awaited_once_with(entry.entry_id)
+
+
+async def test_unload_stops_managers(hass: HomeAssistant, make_roborock_entry) -> None:
+    make_roborock_entry([_coordinator("a"), _coordinator("b")])
+    entry = await _setup_ours(hass)
+    managers = list(entry.runtime_data)
+    with patch.object(CleanHistoryManager, "async_stop", AsyncMock()) as stop_mock:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    assert stop_mock.await_count == len(managers)
+    assert entry.state is ConfigEntryState.NOT_LOADED
