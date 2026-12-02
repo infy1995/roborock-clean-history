@@ -146,6 +146,69 @@ async def test_live_accepts_the_core_vacuum_entity_and_our_entities(
         assert msg["success"], eid
         assert set(msg["result"]) == KEYS
 
+
+async def test_live_unknown_entity_is_not_found(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    await _setup(hass, make_roborock_entry, "secretduid")
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "roborock_dashboard/live", "entity_id": "vacuum.nope"}
+    )
+    msg = await client.receive_json()
+    assert not msg["success"]
+    assert msg["error"]["code"] == "not_found"
+    assert "secretduid" not in json.dumps(msg)
+
+
+async def test_live_entity_without_device_is_not_found(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    await _setup(hass, make_roborock_entry, "a")
+    registry = er.async_get(hass)
+    registry.async_get_or_create("vacuum", "other", "x")
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "roborock_dashboard/live", "entity_id": "vacuum.other_x"}
+    )
+    assert (await client.receive_json())["error"]["code"] == "not_found"
+
+
+async def test_live_entity_whose_device_vanished_is_not_found(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    _, _, (vacuum_id,) = await _setup(hass, make_roborock_entry, "a")
+    client = await hass_ws_client(hass)
+    # The device disappears between the entity lookup and the device lookup.
+    with patch.object(dr.DeviceRegistry, "async_get", return_value=None):
+        await client.send_json_auto_id(
+            {"type": "roborock_dashboard/live", "entity_id": vacuum_id}
+        )
+        assert (await client.receive_json())["error"]["code"] == "not_found"
+
+
+async def test_live_entity_without_manager_is_not_found(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    core, _, _ = await _setup(hass, make_roborock_entry, "a")
+    # A device of the core integration that has no V1 manager (another model),
+    # and a device that is not a Roborock one at all.
+    no_manager = _register_core_vacuum(hass, core, "other", "Other")
+    stranger = dr.async_get(hass).async_get_or_create(
+        config_entry_id=core.entry_id, identifiers={("elsewhere", "a")}
+    )
+    stray = er.async_get(hass).async_get_or_create(
+        "vacuum", "elsewhere", "a", device_id=stranger.id, config_entry=core
+    )
+    client = await hass_ws_client(hass)
+    for eid in (no_manager, stray.entity_id):
+        await client.send_json_auto_id(
+            {"type": "roborock_dashboard/live", "entity_id": eid}
+        )
+        msg = await client.receive_json()
+        assert msg["error"]["code"] == "not_found"
+
+
 async def test_payload_is_json_serializable_and_has_no_raw_dicts() -> None:
     live = LiveClean(
         active=True,
@@ -284,6 +347,19 @@ async def test_disconnect_removes_listener(
     await client.close()
     await hass.async_block_till_done()
     assert len(manager._listeners) == before
+
+
+async def test_subscribe_unknown_entity_is_not_found(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    await _setup(hass, make_roborock_entry, "a")
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "roborock_dashboard/subscribe_live", "entity_id": "vacuum.nope"}
+    )
+    msg = await client.receive_json()
+    assert not msg["success"]
+    assert msg["error"]["code"] == "not_found"
 
 
 async def test_two_vacuums_answer_independently(
