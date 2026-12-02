@@ -24,6 +24,18 @@ def debug_logs(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG, logger=PACKAGE)
 
 
+def _logged(caplog: pytest.LogCaptureFixture, level: int, text: str) -> bool:
+    """Whether one of our records has exactly this level and contains the text."""
+    return any(
+        r.name.startswith(PACKAGE) and r.levelno == level and text in r.getMessage()
+        for r in caplog.records
+    )
+
+
+def _debug(caplog: pytest.LogCaptureFixture, text: str) -> bool:
+    return _logged(caplog, logging.DEBUG, text)
+
+
 async def test_setup_and_attachment_are_logged(
     hass: HomeAssistant, make_roborock_entry, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -31,29 +43,32 @@ async def test_setup_and_attachment_are_logged(
     make_roborock_entry([], state=ConfigEntryState.SETUP_RETRY)
     entry = await _setup_ours(hass)
 
-    assert "core Roborock entries: 2 (loaded: 1)" in caplog.text
-    assert (
-        f"Attached V1 coordinator ...1234 of core entry {core.entry_id}" in caplog.text
+    assert _debug(caplog, "core Roborock entries: 2 (loaded: 1)")
+    assert _debug(
+        caplog, f"Attached V1 coordinator ...1234 of core entry {core.entry_id}"
     )
-    assert "Manager created for vacuum ...1234" in caplog.text
-    assert "Manager for ...1234 started" in caplog.text
-    assert "is not loaded" in caplog.text
-    assert f"Entry {entry.entry_id} set up with 1 manager(s)" in caplog.text
+    assert _debug(caplog, "Manager created for vacuum ...1234")
+    assert _debug(caplog, "Manager for ...1234 started")
+    assert _debug(caplog, "is not loaded")
+    assert _debug(caplog, f"Entry {entry.entry_id} set up with 1 manager(s)")
 
     assert await hass.config_entries.async_unload(entry.entry_id)
-    assert f"Unloading entry {entry.entry_id} (1 manager(s))" in caplog.text
-    assert "Manager for ...1234 stopped" in caplog.text
-    assert f"Entry {entry.entry_id} unloaded" in caplog.text
+    assert _debug(caplog, f"Unloading entry {entry.entry_id} (1 manager(s))")
+    assert _debug(caplog, "Manager for ...1234 stopped")
+    assert _debug(caplog, f"Entry {entry.entry_id} unloaded")
 
 
-async def test_no_loaded_core_entry_warns(
+async def test_no_loaded_core_entry_is_a_debug_message_only(
     hass: HomeAssistant, caplog: pytest.LogCaptureFixture
 ) -> None:
-    await _setup_ours(hass)
-    assert any(
-        r.levelno == logging.WARNING and "No loaded core Roborock entry" in r.message
+    entry = await _setup_ours(hass)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert _debug(caplog, "No loaded core Roborock entry (0 found)")
+    assert not [
+        r
         for r in caplog.records
-    )
+        if r.name.startswith(PACKAGE) and r.levelno >= logging.WARNING
+    ]
 
 
 async def test_late_coordinators_are_logged(
@@ -66,19 +81,18 @@ async def test_late_coordinators_are_logged(
         hass, core, _coordinator("cccc3333", kind=RoborockDataUpdateCoordinatorA01)
     )
     await hass.async_block_till_done()
-    assert "announced a new V1 coordinator" in caplog.text
-    assert "...2222" in caplog.text
-    assert "not V1, ignored" in caplog.text
+    assert _debug(caplog, "announced a new V1 coordinator")
+    assert _debug(caplog, "...2222")
+    assert _debug(caplog, "not V1, ignored")
 
-    vacuum = core.runtime_data.v1[0]
-    _announce(hass, core, vacuum)
+    _announce(hass, core, core.runtime_data.v1[0])
     await hass.async_block_till_done()
-    assert "Coordinator ...1111 already attached; skipping" in caplog.text
+    assert _debug(caplog, "Coordinator ...1111 already attached; skipping")
 
     second = MockConfigEntry(domain="roborock")
     await hass.config_entries.async_add(second)
     await hass.async_block_till_done()
-    assert f"Core Roborock entry {second.entry_id} added; watching it" in caplog.text
+    assert _debug(caplog, f"Core Roborock entry {second.entry_id} added; watching it")
 
 
 async def test_core_unload_callback_is_logged(
@@ -88,7 +102,7 @@ async def test_core_unload_callback_is_logged(
     entry = await _setup_ours(hass)
     with patch.object(hass.config_entries, "async_schedule_reload"):
         await core._async_process_on_unload(hass)
-    assert f"reloading {entry.entry_id}" in caplog.text
+    assert _debug(caplog, f"reloading {entry.entry_id}")
 
 
 async def test_inactive_core_unload_callback_is_logged(
@@ -98,10 +112,10 @@ async def test_inactive_core_unload_callback_is_logged(
     entry = await _setup_ours(hass)
     assert await hass.config_entries.async_unload(entry.entry_id)
     await core._async_process_on_unload(hass)
-    assert "ignored (we are inactive)" in caplog.text
+    assert _debug(caplog, "ignored (we are inactive)")
 
 
-async def test_options_change_is_logged(
+async def test_options_change_is_logged_once_with_explicit_values(
     hass: HomeAssistant, make_roborock_entry, caplog: pytest.LogCaptureFixture
 ) -> None:
     make_roborock_entry([_coordinator("a")])
@@ -111,7 +125,14 @@ async def test_options_change_is_logged(
     ):
         hass.config_entries.async_update_entry(entry, options={"retention_cleans": 50})
         await hass.async_block_till_done()
-    assert "changed to {'retention_cleans': 50}; reloading" in caplog.text
+    messages = [
+        r.getMessage() for r in caplog.records if "Options of" in r.getMessage()
+    ]
+    assert messages == [
+        f"Options of {entry.entry_id} changed "
+        "(retention_cleans=50, live_refresh_seconds=15); reloading"
+    ]
+    assert _debug(caplog, "retention_cleans=50")
 
 
 async def test_card_registration_is_logged(
@@ -119,16 +140,18 @@ async def test_card_registration_is_logged(
 ) -> None:
     with patch.object(hass.http, "async_register_static_paths", AsyncMock()):
         await async_register_card(hass)
-        assert "Registering the card resource" in caplog.text
+        assert _debug(caplog, "Registering the card resource")
         await async_register_card(hass)
-        assert "is already registered" in caplog.text
+        assert _debug(caplog, "is already registered")
         item = lovelace_storage.async_items()[0]
         await lovelace_storage.async_update_item(item["id"], {"url": f"{CARD_URL}?v=0"})
         await async_register_card(hass)
-        assert "Updating the card resource" in caplog.text
+        assert _debug(caplog, "Updating the card resource")
+    assert _debug(caplog, "Serving the card bundle roborock-clean-history-card.js at")
+    assert "/frontend/" not in caplog.text
 
 
-async def test_missing_bundle_warns(
+async def test_missing_bundle_warns_without_the_full_path(
     hass: HomeAssistant, lovelace_storage, caplog: pytest.LogCaptureFixture, tmp_path
 ) -> None:
     with (
@@ -136,36 +159,8 @@ async def test_missing_bundle_warns(
         patch.object(hass.http, "async_register_static_paths", AsyncMock()),
     ):
         await async_register_card(hass)
-    assert any(
-        r.levelno == logging.WARNING and "Card bundle" in r.message
-        for r in caplog.records
-    )
-
-
-async def test_secrets_are_never_logged(
-    hass: HomeAssistant, make_roborock_entry, caplog: pytest.LogCaptureFixture
-) -> None:
-    secret = "SECRET-TOKEN-user@example.com"
-    core = make_roborock_entry(
-        [_coordinator("duid-0000-ABCD", device_info={"name": "My Robo"})]
-    )
-    hass.config_entries.async_update_entry(
-        core, title=secret, data={"user_data": secret, "token": secret}
-    )
-    entry = await _setup_ours(hass)
-    assert entry.state is ConfigEntryState.LOADED
-    assert await hass.config_entries.async_reload(entry.entry_id)
-
-    assert secret not in caplog.text
-    assert "user@example.com" not in caplog.text
-    assert "duid-0000-ABCD" not in caplog.text
-    assert "My Robo" not in caplog.text
-    assert DOMAIN in caplog.text
-
-
-def test_manager_short_id_hides_the_device_id() -> None:
-
-    assert short_id("abcdefgh1234") == "...1234"
+    assert _logged(caplog, logging.WARNING, "Card bundle missing.js not found")
+    assert str(tmp_path) not in caplog.text
 
 
 async def test_config_flow_logs(
@@ -175,23 +170,53 @@ async def test_config_flow_logs(
         DOMAIN, context={"source": "user"}
     )
     assert result["reason"] == "no_roborock"
-    assert any(
-        r.levelno == logging.WARNING and "no entries" in r.message
-        for r in caplog.records
-    )
 
     make_roborock_entry([_coordinator("a")])
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": "user"}
     )
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], user_input={}
+    await hass.config_entries.flow.async_configure(result["flow_id"], user_input={})
+    assert _debug(caplog, "Creating the Roborock Clean History entry")
+
+
+async def test_secrets_are_never_logged(
+    hass: HomeAssistant, make_roborock_entry, caplog: pytest.LogCaptureFixture
+) -> None:
+    secrets = [
+        "SECRET-TOKEN-1f9d",
+        "user@example.com",
+        "duid-0000-ABCD",
+        "My Private Robo",
+        "home-id-424242",
+    ]
+    core = make_roborock_entry(
+        [_coordinator(secrets[2], device_info={"name": secrets[3]})]
     )
-    assert "Creating the Roborock Clean History entry" in caplog.text
-    entry = result["result"]
+    hass.config_entries.async_update_entry(
+        core,
+        title=secrets[1],
+        data={"user_data": {"token": secrets[0], "rruid": secrets[4]}},
+    )
+    entry = await _setup_ours(hass)
+    assert entry.state is ConfigEntryState.LOADED
 
     flow = await hass.config_entries.options.async_init(entry.entry_id)
-    await hass.config_entries.options.async_configure(
-        flow["flow_id"], {"retention_cleans": 20, "live_refresh_seconds": 30}
-    )
-    assert "Options saved:" in caplog.text
+    with patch.object(hass.http, "async_register_static_paths", AsyncMock()):
+        await async_register_card(hass)
+        await hass.config_entries.options.async_configure(
+            flow["flow_id"], {"retention_cleans": 20, "live_refresh_seconds": 30}
+        )
+        await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+    ours = [r for r in caplog.records if r.name.startswith(PACKAGE)]
+    assert len(ours) > 10
+    for secret in secrets:
+        assert secret not in "\n".join(r.getMessage() for r in ours)
+        assert secret not in caplog.text
+
+
+def test_short_id_masks_the_device_id() -> None:
+    assert short_id("abcdefgh1234") == "...1234"
+    assert short_id("abcd") == "***"
+    assert short_id("") == "***"
