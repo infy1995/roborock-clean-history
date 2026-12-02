@@ -38,7 +38,7 @@ _LOGGER = logging.getLogger(__name__)
 
 type DashboardConfigEntry = ConfigEntry[list[VacuumManager]]
 
-PLATFORMS = [Platform.EVENT]
+PLATFORMS = [Platform.EVENT, Platform.SENSOR]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 

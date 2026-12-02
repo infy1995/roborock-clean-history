@@ -119,7 +119,7 @@ async def test_event_entity_unregisters_listener_on_unload(
     make_roborock_entry([_coordinator("a")])
     entry = await setup_ours(hass)
     manager = manager_of(entry, "a")
-    assert len(manager._listeners) == 1
+    assert manager._listeners
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert manager._listeners == []
 
