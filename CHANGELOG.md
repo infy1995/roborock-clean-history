@@ -9,6 +9,13 @@ changes bump the minor version.
 
 ## [Unreleased]
 
+### Added
+
+- Debug and warning logging for setup, attaching to the core Roborock
+  coordinators, options changes and card registration (no tokens, account
+  data or full device ids are logged), and the `loggers` key in the manifest so
+  Home Assistant offers "Enable debug logging".
+
 ## [0.1.0] - 2026-12-02
 
 ### Added
