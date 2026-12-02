@@ -21,11 +21,29 @@ def _create_step() -> str:
     return step
 
 
-def test_release_notes_are_curated_section_plus_generated_list() -> None:
-    """The curated notes file stays on top; GitHub appends its generated list."""
+def test_release_notes_are_curated_section_plus_collapsed_generated_list() -> None:
+    """The generated notes come from the API, are composed and passed as a file."""
     step = _create_step()
-    assert "--notes-file release-notes.md" in step
-    assert "--generate-notes" in step
+    assert "releases/generate-notes" in step
+    assert 'previous_tag_name="$previous"' in step
+    assert (
+        "python3 scripts/release_notes.py release-notes.md generated-notes.md"
+        " > release-body.md"
+    ) in step
+    assert "--notes-file release-body.md" in step
+    assert "--generate-notes" not in step
+
+
+def test_release_job_gets_the_script_from_the_artifact() -> None:
+    """The write job runs no checkout; the build job ships the script to it."""
+    upload = WORKFLOW.split("- name: Upload the release files", 1)[1].split(
+        "\n  release:\n", 1
+    )[0]
+    assert "scripts/release_notes.py" in upload
+    release = _release_job()
+    assert "actions/checkout" not in release
+    assert "pip install" not in release
+    assert "setup-python" not in release
 
 
 def test_only_the_release_job_can_write() -> None:
