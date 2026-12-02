@@ -9,6 +9,19 @@ changes bump the minor version.
 
 ## [Unreleased]
 
+### Changed
+
+- BREAKING: renamed from Roborock Clean History to Roborock Dashboard (new
+  domain `roborock_dashboard`, card `roborock-dashboard-card`, repository
+  `roborock-dashboard`); see the upgrade steps in the README.
+
+### Added
+
+- Library-shaped parsing of the clean timeline: enums, models and a converter
+  from the robot's responses (groundwork for the current clean and the history).
+- Clean data source protocol and a source that fetches the live timeline with
+  raw commands, with contract tests for data sources.
+
 ## [0.1.1] - 2026-12-02
 
 ### Added
