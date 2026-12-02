@@ -2,16 +2,32 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
+from roborock import RoborockInCleaning
 
-from .const import DOMAIN, ROBOROCK_DOMAIN
+from .const import (
+    CONF_LIVE_INTERVAL,
+    DEFAULT_LIVE_INTERVAL,
+    DOMAIN,
+    MAX_LIVE_INTERVAL,
+    MIN_LIVE_INTERVAL,
+    ROBOROCK_DOMAIN,
+)
+from .parsing import CleanTimeline, CleanTimelineEvent, CleanTimelineEventType
+from .source import CleanDataSource, RawCommandSource
 
 _LOGGER = logging.getLogger(__name__)
+
+type LiveListener = Callable[[LiveClean, tuple[CleanTimelineEvent, ...]], None]
 
 
 def short_id(duid: str) -> str:
@@ -25,6 +41,58 @@ def short_id(duid: str) -> str:
     return f"...{duid[-4:]}"
 
 
+def _read(obj: Any, name: str) -> Any:
+    """Read an attribute of a status object; odd objects give ``None``."""
+    try:
+        return getattr(obj, name, None)
+    except Exception:
+        return None
+
+
+def is_clean_active(status: Any) -> bool:
+    """Whether a clean is in progress according to core's status trait.
+
+    A clean is in progress while ``in_cleaning`` is anything but ``complete``.
+    The dock activities that belong to a clean (emptying the bin, washing the
+    mop, docking, returning home) count only while such a clean is open, so the
+    open clean decides on its own. Missing or ``None`` attributes mean idle.
+    """
+    in_cleaning = _read(status, "in_cleaning")
+    return in_cleaning is not None and in_cleaning != RoborockInCleaning.complete
+
+
+def _room_id(timeline: CleanTimeline) -> int | None:
+    """Return the room being cleaned: entered or started and not yet ended."""
+    room: int | None = None
+    for event in timeline.events:
+        if event.event_type in (
+            CleanTimelineEventType.segment_enter,
+            CleanTimelineEventType.segment_clean_start,
+        ):
+            room = event.segment_id
+        elif (
+            event.event_type is CleanTimelineEventType.segment_clean_end
+            and event.segment_id == room
+        ):
+            room = None
+    return room
+
+
+@dataclass
+class LiveClean:
+    """What is known about the clean in progress (or the last one)."""
+
+    active: bool = False
+    supports_live: bool = False
+    timeline: CleanTimeline = field(default_factory=lambda: CleanTimeline(None, []))
+    last_event: CleanTimelineEvent | None = None
+    state: str | None = None
+    battery: int | None = None
+    area_m2: float | None = None
+    duration_s: int | None = None
+    room_id: int | None = None
+
+
 class VacuumManager:
     """Owns the clean history of one vacuum, read from a core coordinator."""
 
@@ -36,6 +104,20 @@ class VacuumManager:
         self.coordinator = coordinator
         self.duid: str = coordinator.duid
         self.device_name: str = coordinator.device_info.get("name") or self.duid
+        self.source: CleanDataSource = RawCommandSource(coordinator.properties_api)
+        self.live = LiveClean(**self._status_fields())
+        self._listeners: list[LiveListener] = []
+        self._unsubscribe_status: Callable[[], None] | None = None
+        self._stopped = False
+        # The one refresh in flight, if any (a request per vacuum at a time).
+        self._task: asyncio.Task[None] | None = None
+        # Set when an attempt starts, so failed attempts are throttled too.
+        self._last_refresh: float | None = None
+        self._was_active = False
+        # One more refresh after the activity ends, for the closing events.
+        self._final_pending = False
+        # Events found when the manager starts mid-clean are not fired.
+        self._baseline_pending = False
         _LOGGER.debug("Manager created for vacuum %s", short_id(self.duid))
 
     @property
@@ -45,12 +127,219 @@ class VacuumManager:
             identifiers={(ROBOROCK_DOMAIN, self.duid)}
         )
 
+    @property
+    def live_interval(self) -> int:
+        """Minimum seconds between live timeline requests, from the options.
+
+        The number selector stores floats, so the option is cast to ``int``;
+        a missing or unusable value falls back to the default, and the result
+        is kept within the range the options form offers.
+        """
+        raw = self.entry.options.get(CONF_LIVE_INTERVAL, DEFAULT_LIVE_INTERVAL)
+        try:
+            seconds = int(raw)
+        except (TypeError, ValueError, OverflowError):
+            seconds = DEFAULT_LIVE_INTERVAL
+        return max(MIN_LIVE_INTERVAL, min(MAX_LIVE_INTERVAL, seconds))
+
+    def add_live_listener(self, listener: LiveListener) -> Callable[[], None]:
+        """Call ``listener(live, new_events)`` after each live refresh.
+
+        A status change alone also notifies, with no new events.
+
+        Returns a function that removes the listener again.
+        """
+        self._listeners.append(listener)
+
+        def remove() -> None:
+            if listener in self._listeners:
+                self._listeners.remove(listener)
+
+        return remove
+
+    def _status_fields(self) -> dict[str, Any]:
+        """Read the live fields that come from core's status trait."""
+        status = self.coordinator.properties_api.status
+        name = _read(_read(status, "state"), "name")
+        battery = _read(status, "battery")
+        area = _read(status, "clean_area")
+        duration = _read(status, "clean_time")
+        return {
+            "active": is_clean_active(status),
+            "supports_live": self.source.supports_live,
+            "state": name if isinstance(name, str) else None,
+            "battery": battery if isinstance(battery, int) else None,
+            # Core reports the area in mm2.
+            "area_m2": (
+                round(area / 1_000_000, 1) if isinstance(area, int | float) else None
+            ),
+            "duration_s": duration if isinstance(duration, int) else None,
+        }
+
     async def async_start(self) -> None:
-        """Start collecting; hook point for stage 2 (no-op in stage 1)."""
+        """Subscribe to status updates; take the baseline in the background."""
+        if self._stopped:
+            return
+        status = self.coordinator.properties_api.status
+        self._unsubscribe_status = status.add_update_listener(self._on_status)
+        self.live = replace(self.live, **self._status_fields())
+        self._was_active = self.live.active
         _LOGGER.debug("Manager for %s started", short_id(self.duid))
+        if self._was_active:
+            self._baseline_pending = True
+            self._schedule()
+
+    @callback
+    def _on_status(self) -> None:
+        """Track the status core just updated (runs on the event loop)."""
+        if self._stopped:
+            return
+        try:
+            fields = self._status_fields()
+            was_active, active = self._was_active, fields["active"]
+            self._was_active = active
+            if active and not was_active:
+                # A new clean must not inherit the previous clean's events, so
+                # abandon a request that would still deliver them.
+                self._cancel_refresh()
+                self._final_pending = False
+                self.live = replace(
+                    self.live,
+                    timeline=CleanTimeline(None, []),
+                    last_event=None,
+                    room_id=None,
+                )
+                self._baseline_pending = False
+            elif was_active and not active:
+                self._final_pending = True
+            changed = any(
+                getattr(self.live, key) != value for key, value in fields.items()
+            )
+            self.live = replace(self.live, **fields)
+            if changed:
+                self._notify(())
+            self._schedule()
+        except Exception as err:  # never raise into core
+            _LOGGER.debug(
+                "Status update of %s ignored: %s",
+                short_id(self.duid),
+                type(err).__name__,
+            )
+
+    async def async_refresh_live(self, force: bool = False) -> None:
+        """Refresh the live timeline now, if the throttle and state allow it.
+
+        ``force`` skips the throttle and the active check, not the one-request
+        limit or the support check.
+        """
+        await self._wait_for(self._schedule(force))
+
+    async def _wait_for(self, task: asyncio.Task[None] | None) -> None:
+        if task is None:
+            return
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError:
+            task.cancel()
+            raise
+
+    def _schedule(self, force: bool = False) -> asyncio.Task[None] | None:
+        """Decide synchronously whether to refresh and start at most one task."""
+        if self._stopped or self._task is not None or not self.source.supports_live:
+            return None
+        final = self._final_pending
+        if not (force or final or self.live.active):
+            return None
+        now = time.monotonic()
+        if (
+            not (force or final)
+            and self._last_refresh is not None
+            and now - self._last_refresh < self.live_interval
+        ):
+            return None
+        self._last_refresh = now
+        self._final_pending = False
+        task = self.entry.async_create_background_task(
+            self.hass, self._refresh(), f"{DOMAIN} live timeline {short_id(self.duid)}"
+        )
+        # Home Assistant starts tasks eagerly, so one may already be done here
+        # (a source that never suspends); its listeners then ran before this
+        # point, and the in-flight slot is simply never taken.
+        if not task.done():
+            self._task = task
+            task.add_done_callback(self._refresh_done)
+        return task
+
+    def _cancel_refresh(self) -> None:
+        """Abandon the request in flight; its result is never stored."""
+        task, self._task = self._task, None
+        if task is not None:
+            task.cancel()
+
+    def _refresh_done(self, task: asyncio.Task[None]) -> None:
+        if self._task is task:
+            self._task = None
+        if self._final_pending and not self._stopped:
+            # The clean ended while this request was running: take the closing
+            # events now, as no status update may follow for hours.
+            self._schedule()
+
+    async def _refresh(self) -> None:
+        """Fetch the live timeline and publish it; failures keep the old state."""
+        previous = self.live.timeline
+        # A timeline without a begin is empty: ask from scratch.
+        current = previous if previous.begin is not None else None
+        try:
+            timeline = await self.source.live_timeline(current)
+        except Exception as err:
+            _LOGGER.debug(
+                "Live timeline refresh of %s failed: %s",
+                short_id(self.duid),
+                type(err).__name__,
+            )
+            return
+        if self._baseline_pending:
+            fired: tuple[CleanTimelineEvent, ...] = ()
+            self._baseline_pending = False
+        elif timeline.begin != previous.begin or len(timeline.events) < len(
+            previous.events
+        ):
+            # A new clean, or a list that was rebuilt shorter: all of it is new.
+            fired = tuple(timeline.events)
+        else:
+            fired = tuple(timeline.events[len(previous.events) :])
+        self.live = replace(
+            self.live,
+            **self._status_fields(),
+            timeline=timeline,
+            last_event=timeline.events[-1] if timeline.events else None,
+            room_id=_room_id(timeline),
+        )
+        _LOGGER.debug(
+            "Live timeline of %s: %d events, %d new",
+            short_id(self.duid),
+            len(timeline.events),
+            len(fired),
+        )
+        self._notify(fired)
+
+    def _notify(self, fired: tuple[CleanTimelineEvent, ...]) -> None:
+        for listener in tuple(self._listeners):
+            try:
+                listener(self.live, fired)
+            except Exception:
+                _LOGGER.exception("A live clean listener failed")
 
     async def async_stop(self) -> None:
-        """Stop collecting; hook point for stage 2 (no-op in stage 1)."""
+        """Stop collecting. Safe to call more than once or before the start ends."""
+        self._stopped = True
+        unsubscribe, self._unsubscribe_status = self._unsubscribe_status, None
+        if unsubscribe is not None:
+            unsubscribe()
+        task = self._task
+        self._cancel_refresh()
+        if task is not None:
+            await asyncio.wait({task})
         _LOGGER.debug("Manager for %s stopped", short_id(self.duid))
 
 
