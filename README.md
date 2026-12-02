@@ -4,22 +4,24 @@
 
 Home Assistant custom integration and dashboard card for operating Roborock
 vacuums from one place, built on the core Roborock integration. Today it
-provides the groundwork for the live clean timeline and a placeholder card; it
-only reads data that integration already holds, needs no extra cloud account or
-credentials, and never sends commands to your vacuum.
+provides the live clean timeline of your vacuum as entities and the groundwork
+for the card; it needs no extra cloud account or credentials and never changes
+anything on your vacuum.
 
 ## What you get
 
-This is an early skeleton. Today it provides:
+This is still an early version. Today it provides:
 
 - a config flow and options (see "Setup");
 - the attachment to the vacuums of the core Roborock integration (read-only);
-- parsing of the clean timeline that the robot reports, and a data source that
-  fetches it (groundwork, not shown anywhere yet);
+- the live clean timeline of each vacuum: an event entity that fires for every
+  step the robot reports, and two sensors (see "Entities");
+- a live feed of the current clean for the future card (Home Assistant
+  websocket commands, not used by anything you see yet);
 - a placeholder dashboard card, registered automatically.
 
-Planned for later stages, not available yet: the current clean with its live
-timeline, a history of past cleans with a timeline for each record, one card
+Planned for later stages, not available yet: the current clean shown in the
+card, a history of past cleans with a timeline for each record, one card
 with panels for them, the map of a clean shown from an image entity,
 statistics and consumables with the reset buttons of the core integration, and
 later controls (cleaning modes, dock and other settings), each as its own
@@ -64,7 +66,77 @@ Options (Configure on the integration):
 - Cleans to keep per vacuum: 10 to 1000, default 100. Older cleans are removed
   from the history.
 - Live refresh interval: 5 to 120 seconds, default 15. How often the live map
-  is refreshed while a vacuum is cleaning.
+  is refreshed while a vacuum is cleaning. The clean timeline entities use the
+  same interval (at most one request per vacuum per interval).
+
+## Entities
+
+For every vacuum of the core Roborock integration, three entities are added
+to its device page. Area, time and battery of a clean stay with the entities of
+the core integration; these show what the robot reports step by step.
+
+| Entity | Name | What it is |
+| --- | --- | --- |
+| `event.<vacuum>_clean_timeline` | Clean timeline | Fires one event for every new step of the clean timeline. |
+| `sensor.<vacuum>_last_clean_event` | Last clean event | The type of the latest step. Attributes: `event_time`, `segment_id`, `battery`, `supports_live`, `room_id`. |
+| `sensor.<vacuum>_live_timeline_events` | Live timeline events | Diagnostic: how many steps the timeline holds. |
+
+The timeline is read only while a clean runs (and once more right after it
+ends). Afterwards the entities keep showing the last clean until the next one
+starts, which resets them. If Home Assistant starts in the middle of a clean,
+the steps already taken are not fired again.
+
+Event types:
+
+| Type | Meaning |
+| --- | --- |
+| `clean_start` | The clean started. |
+| `state_change` | The robot changed its state (for example cleaning, returning, charging). |
+| `clean_resume` | The clean was started or resumed (observed, meaning not confirmed). |
+| `task_end` | The clean task ended (observed, meaning not confirmed). |
+| `segment_enter` | The robot entered a room. |
+| `segment_clean_start` | The robot started cleaning a room. |
+| `segment_clean_end` | The robot finished a room. |
+| `segment_skipped` | A room was skipped. |
+| `mop_wash_start`, `mop_wash_end` | The mop wash at the dock started or ended. |
+| `dust_collection_start` | The dock started emptying the dust bin. |
+| `mop_attach`, `mop_detach` | The mop was attached or detached. |
+| `error` | The robot reported an error. |
+
+Other types the robot reports (parameter changes, carpet handling, supplement
+cleaning and more) have their own names in the event list. A type this
+version does not know appears as `unknown` on the event entity and as
+`unknown_event` on the sensor. Each event carries the attributes `time`,
+`segment_id`, `battery`, `raw_type` (the number the robot sent) and `values`
+(the remaining raw fields).
+
+Robot support: the live timeline needs a robot that reports feature bit 91 (the
+clean timeline). It is verified only on a Roborock Saros 10R. On other robots
+the entities stay empty (`supports_live` is false) and no timeline requests are
+sent; the rest of the integration works as before.
+
+Example automation that fires whenever the robot enters a room:
+
+```yaml
+automation:
+  - alias: Robot entered a room
+    triggers:
+      - trigger: state
+        entity_id: event.my_vacuum_clean_timeline
+    conditions:
+      - condition: template
+        value_template: >
+          {{ trigger.to_state.attributes.event_type == 'segment_enter' }}
+    actions:
+      - action: notify.notify
+        data:
+          message: >
+            Entered room {{ trigger.to_state.attributes.segment_id }},
+            battery {{ trigger.to_state.attributes.battery }}%.
+```
+
+The event entity changes state for every event, so the trigger fires for each
+one; the condition picks the type.
 
 ## Adding the card
 
@@ -97,6 +169,12 @@ logger:
   logs:
     custom_components.roborock_dashboard: debug
 ```
+
+With debug logging on, the live clean timeline writes lines such as
+`Live timeline of ABCD: 12 events, 3 new` after each refresh and
+`Live timeline refresh of ABCD failed: <error type>` when a request fails (the
+old state is kept). If nothing appears while a clean runs, the robot probably
+does not report feature bit 91.
 
 The log only names vacuums by the last four characters of their id and never
 includes tokens or your account email, but check it before attaching it to an
