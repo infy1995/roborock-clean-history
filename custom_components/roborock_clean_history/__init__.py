@@ -12,14 +12,17 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.typing import ConfigType
 
 from .card import async_register_card
-from .const import ROBOROCK_DOMAIN, SIGNAL_COORDINATOR_ADDED
+from .const import DOMAIN, ROBOROCK_DOMAIN, SIGNAL_COORDINATOR_ADDED
 from .manager import CleanHistoryManager
 
 type CleanHistoryConfigEntry = ConfigEntry[list[CleanHistoryManager]]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:

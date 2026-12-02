@@ -1,5 +1,6 @@
 from unittest.mock import AsyncMock, Mock, patch
 
+import pytest
 from homeassistant.components.roborock.coordinator import (
     RoborockB01Q7UpdateCoordinator,
     RoborockB01Q10UpdateCoordinator,
@@ -13,6 +14,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.roborock_clean_history import CONFIG_SCHEMA
 from custom_components.roborock_clean_history.const import DOMAIN
 from custom_components.roborock_clean_history.manager import (
     CleanHistoryManager,
@@ -408,3 +410,14 @@ async def test_setup_with_only_unloaded_core_entries_is_not_ready(
     make_roborock_entry([], state=ConfigEntryState.SETUP_RETRY)
     entry = await _setup_ours(hass)
     assert entry.state is ConfigEntryState.SETUP_RETRY
+
+
+def test_yaml_configuration_is_reported_as_unsupported(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    # hassfest requires a config schema for integrations that define async_setup.
+    assert CONFIG_SCHEMA({}) == {}
+    assert "does not support YAML setup" not in caplog.text
+    config = {DOMAIN: {}}
+    assert CONFIG_SCHEMA(config) == config
+    assert "does not support YAML setup" in caplog.text
