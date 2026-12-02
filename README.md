@@ -66,26 +66,36 @@ While the changelog has no released section yet it is not compared; once one
 exists it must match. CI runs the check, and the release workflow runs it with
 `--tag`, which also requires a released changelog section equal to the tag.
 
-To release:
+Releasing is bumping the version; no tag is created by hand. To release:
 
-1. Bump `manifest.json` and `card/package.json` to the same new version.
-2. Move the `## [Unreleased]` entries under a new `## [X.Y.Z] - date` heading.
+1. Bump `version` in `custom_components/roborock_clean_history/manifest.json`
+   and in `card/package.json` to the same new version (for the card, run
+   `npm version X.Y.Z --no-git-tag-version` in `card/`, in WSL).
+2. In `CHANGELOG.md`, move the `## [Unreleased]` entries under a new
+   `## [X.Y.Z] - date` heading and leave a fresh, empty `## [Unreleased]`.
 3. Optionally run `scripts/wsl_test.sh` and `scripts/wsl_card.sh` as a local
    check; the release workflow builds the bundle itself and it is not committed.
-4. Merge to `main`, commit there as `chore(release): X.Y.Z`, tag `vX.Y.Z` and
-   push the tag.
+4. Commit as `chore(release): X.Y.Z` and merge to `main`.
 
 Tags are plain `vX.Y.Z`. Pre-release tags such as `v0.1.0-rc.1` are not
 supported and fail the version check by design (HACS needs a real release, so
 even the first one is a plain `v0.1.0`).
 
-The tag triggers `.github/workflows/release.yml`. It first checks that the
-tagged commit is on `main`, that the versions match the tag, and that ruff and
-the Python tests (100% coverage) pass, so a tag on a red or unmerged commit
-ships nothing. Then it builds the card bundle, zips the contents of the
-integration folder as `roborock_clean_history.zip` and creates the GitHub release
-with that zip and the matching changelog section as notes. HACS installs the zip
-(`zip_release` in `hacs.json`), so the bundle never has to be committed.
+A push to `main` that changes `version` in `manifest.json` starts
+`.github/workflows/release.yml`. A read-only job compares the version before and
+after the push (`scripts/version_changed.py`); when it is unchanged, or release
+`vX.Y.Z` already exists, the workflow ends without publishing. Otherwise the
+same job checks that the versions match, runs ruff and the Python tests (100%
+coverage), builds the card bundle, zips the contents of the integration folder
+as `roborock_clean_history.zip` and extracts the changelog section as notes. A
+red build ships nothing. A second job, the only one with write access, then
+creates the GitHub release `vX.Y.Z` (and the tag, on the merged commit) with the
+zip and the notes. HACS installs the zip (`zip_release` in `hacs.json`), so the
+bundle never has to be committed.
+
+If a release fails part-way (for example a flaky step), fix the cause and use
+"Run workflow" on `main` in the Actions tab to retry; it releases the version
+currently in `manifest.json` unless that release already exists.
 
 Fixes after a release go out as a patch version, with an entry under
 `## [Unreleased]` first.

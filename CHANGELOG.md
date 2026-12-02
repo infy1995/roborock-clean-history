@@ -19,3 +19,6 @@ changes bump the minor version.
 - Placeholder brand icons.
 - CI (ruff, tests with 100% coverage, card checks), hassfest and HACS
   validation workflows.
+- Automatic releases: bumping `version` in `manifest.json` on `main` publishes
+  the matching GitHub release (tests, card build and zip included), no manual
+  tagging needed.
