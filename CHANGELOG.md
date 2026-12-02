@@ -9,6 +9,8 @@ changes bump the minor version.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-02
+
 ### Added
 
 - Integration skeleton: config flow, options flow, English and Polish strings.
