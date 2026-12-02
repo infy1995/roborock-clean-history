@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Roborock Dashboard",
-        "description": "Dodaje historię każdego sprzątania (mapę, trasę i statystyki) do odkurzaczy Roborock z oficjalnej integracji. Nie potrzeba konta ani danych logowania."
+        "description": "Dashboard do odkurzaczy Roborock, oparty na integracji Roborock z core. Nie potrzeba konta ani danych logowania."
       }
     },
     "abort": {

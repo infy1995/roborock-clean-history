@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Roborock Dashboard",
-        "description": "Adds a per-clean history (map, route and statistics) on top of your Roborock vacuums from the core integration. No account or credentials are needed."
+        "description": "Dashboard for Roborock vacuums, built on the core Roborock integration. No account or credentials are needed."
       }
     },
     "abort": {

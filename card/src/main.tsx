@@ -9,5 +9,5 @@ window.customCards = window.customCards ?? [];
 window.customCards.push({
   type: CARD_TYPE,
   name: CARD_TITLE,
-  description: 'Per-clean history for Roborock vacuums.',
+  description: 'Dashboard for Roborock vacuums.',
 });

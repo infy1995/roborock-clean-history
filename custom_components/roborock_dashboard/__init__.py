@@ -1,4 +1,4 @@
-"""Roborock Dashboard: per-clean history on top of the core integration."""
+"""Roborock Dashboard: a dashboard on top of the core Roborock integration."""
 
 from __future__ import annotations
 
