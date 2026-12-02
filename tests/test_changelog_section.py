@@ -97,3 +97,13 @@ def test_script_entry_point(monkeypatch, capsys):
         runpy.run_path(str(SCRIPT), run_name="__main__")
     assert exit_info.value.code == 1
     assert "9.9.9" in capsys.readouterr().err
+
+
+def test_section_keeps_several_changed_entries_and_any_standard_heading():
+    text = (
+        "## [0.2.0] - 2026-12-10\n\n### Changed\n\n- One.\n- Two.\n\n"
+        "### Security\n\n- Fix.\n\n## [0.1.0] - 2026-12-02\n\n- Old.\n"
+    )
+    assert changelog_section.extract_section(text, "0.2.0") == (
+        "### Changed\n\n- One.\n- Two.\n\n### Security\n\n- Fix."
+    )

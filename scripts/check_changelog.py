@@ -1,0 +1,76 @@
+"""Fail a pull request that does not change CHANGELOG.md.
+
+Usage: PR_TITLE=... python scripts/check_changelog.py LABELS FILES AUTHOR
+
+LABELS_FILE holds the label names of the pull request and FILES_FILE the paths
+of the files it changes, one per line; AUTHOR_FILE holds the login of the
+author. The title comes only from the `PR_TITLE` environment variable, so it is
+never interpolated into a shell command.
+
+Every pull request must change `CHANGELOG.md` at the repository root, whatever
+its Conventional Commit type. Exempt are: a pull request with the
+`no-changelog` label, a title starting with `chore(release)` (the version bump
+rewrites the changelog itself) and a pull request opened by a bot account (a
+login ending in `[bot]`, such as dependabot[bot]).
+
+Exit code 1 (with a message on stderr) when the changelog is required and
+missing, 2 on wrong arguments.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+CHANGELOG = "CHANGELOG.md"
+EXEMPT_LABEL = "no-changelog"
+RELEASE_PREFIX = "chore(release)"
+
+
+def check(
+    title: str, labels: list[str], files: list[str], author: str = ""
+) -> str | None:
+    """Return the error message when the changelog is missing, else None."""
+    if (
+        title.strip().startswith(RELEASE_PREFIX)
+        or EXEMPT_LABEL in labels
+        or author.endswith("[bot]")
+        or CHANGELOG in files
+    ):
+        return None
+    return (
+        f"The pull request {title.strip()!r} does not change {CHANGELOG}. Every "
+        f"pull request needs an entry under `## [Unreleased]` in {CHANGELOG}; "
+        "use `### Added` for feat, `### Fixed` for fix and `### Changed` for "
+        f"docs, tests, CI and refactors; or add the label `{EXEMPT_LABEL}`."
+    )
+
+
+def _lines(path: str) -> list[str]:
+    """Return the non-empty stripped lines of a file."""
+    text = Path(path).read_text(encoding="utf-8")
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if len(args) != 3:
+        print(__doc__.splitlines()[0], file=sys.stderr)
+        print(
+            "Usage: check_changelog.py LABELS_FILE FILES_FILE AUTHOR_FILE",
+            file=sys.stderr,
+        )
+        return 2
+    author = "".join(_lines(args[2])[:1])
+    error = check(
+        os.environ.get("PR_TITLE", ""), _lines(args[0]), _lines(args[1]), author
+    )
+    if error is not None:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

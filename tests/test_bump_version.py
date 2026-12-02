@@ -280,3 +280,18 @@ def test_main_keeps_crlf_line_endings_of_the_changelog(tmp_path):
     assert raw == bump_version.roll_changelog(CHANGELOG_TEXT, "0.2.0", TODAY).replace(
         "\n", "\r\n"
     )
+
+
+def test_roll_keeps_several_changed_entries_and_any_standard_heading():
+    text = (
+        "## [Unreleased]\n\n### Changed\n\n- One.\n- Two.\n- Three.\n\n"
+        "### Security\n\n- Fix.\n\n### Deprecated\n\n- Old.\n\n"
+        "## [0.1.0] - 2026-12-02\n\n- Old.\n"
+    )
+    result = bump_version.roll_changelog(text, "0.2.0", TODAY)
+    assert result.startswith(
+        "## [Unreleased]\n\n## [0.2.0] - 2026-12-10\n\n### Changed"
+    )
+    assert (
+        "- One.\n- Two.\n- Three.\n\n### Security\n\n- Fix.\n\n### Deprecated" in result
+    )
