@@ -38,9 +38,21 @@ def test_extracts_a_middle_section():
     )
 
 
-def test_extracts_the_last_section_up_to_the_end():
+def test_last_section_stops_before_the_link_references():
     assert changelog_section.extract_section(CHANGELOG, "0.1.0") == (
-        "### Added\n\n- First thing.\n\n[0.1.0]: https://example.invalid/0.1.0"
+        "### Added\n\n- First thing."
+    )
+
+
+def test_last_section_without_link_references_runs_to_the_end():
+    text = "## [0.1.0] - x\n\n- Only thing.\n"
+    assert changelog_section.extract_section(text, "0.1.0") == "- Only thing."
+
+
+def test_bracketed_text_inside_a_section_is_not_a_link_reference():
+    text = "## [0.1.0] - x\n\n- See [the docs] for more.\n- [x] done\n"
+    assert changelog_section.extract_section(text, "0.1.0") == (
+        "- See [the docs] for more.\n- [x] done"
     )
 
 
@@ -74,7 +86,8 @@ def test_main_fails_for_a_missing_section(tmp_path, capsys):
 
 
 def test_main_defaults_to_the_repository_changelog(capsys):
-    # The repository changelog has no released section yet.
+    # No release will ever have version 9.9.9, so the repository changelog has no
+    # such section whatever it contains (this test must survive the first release).
     assert changelog_section.main(["9.9.9"]) == 1
 
 

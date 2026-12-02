@@ -30,10 +30,16 @@ RELEASED_HEADING = re.compile(r"^## \[(\d+\.\d+\.\d+)\]", re.MULTILINE)
 def collect_versions(root: Path) -> dict[str, str]:
     """Return the versions found under root, keyed manifest, card, changelog."""
     versions = {
-        "manifest": json.loads((root / MANIFEST).read_text())["version"],
-        "card": json.loads((root / "card" / "package.json").read_text())["version"],
+        "manifest": json.loads((root / MANIFEST).read_text(encoding="utf-8"))[
+            "version"
+        ],
+        "card": json.loads(
+            (root / "card" / "package.json").read_text(encoding="utf-8")
+        )["version"],
     }
-    released = RELEASED_HEADING.search((root / "CHANGELOG.md").read_text())
+    released = RELEASED_HEADING.search(
+        (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    )
     if released:
         versions["changelog"] = released.group(1)
     return versions

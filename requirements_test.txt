@@ -1,0 +1,9 @@
+# Dev and CI dependencies, shared by .github/workflows and scripts/wsl_test.sh.
+# The plugin pins the Home Assistant release (and pytest, coverage, ...) the
+# tests run against. python-roborock is the version that release's core
+# roborock manifest requires, because the integration runs on core's library.
+# When bumping the plugin, update python-roborock to match.
+pytest-homeassistant-custom-component==0.13.375
+pytest-cov==7.1.0
+python-roborock==7.12.0
+ruff==0.17.6

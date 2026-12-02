@@ -1,4 +1,3 @@
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
@@ -7,6 +6,7 @@ import pytest
 from homeassistant.components.lovelace import LovelaceData
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.components.lovelace.resources import ResourceStorageCollection
+from homeassistant.components.roborock.coordinator import RoborockCoordinators
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -35,12 +35,20 @@ def mock_dependencies(hass: HomeAssistant) -> None:
 
 @pytest.fixture
 def make_roborock_entry(hass: HomeAssistant):
-    """Build a loaded core Roborock entry exposing the given v1 coordinators."""
+    """Build a core Roborock entry holding the given coordinators.
 
-    def _make(coordinators: list[Any]) -> MockConfigEntry:
-        entry = MockConfigEntry(domain="roborock", state=ConfigEntryState.LOADED)
+    ``runtime_data`` is core's real ``RoborockCoordinators`` container, so ``v1``,
+    ``a01`` and the ``b01_*`` lists are filled by core's own ``add``.
+    """
+
+    def _make(
+        coordinators: list[Any], state: ConfigEntryState = ConfigEntryState.LOADED
+    ) -> MockConfigEntry:
+        entry = MockConfigEntry(domain="roborock", state=state)
         entry.add_to_hass(hass)
-        entry.runtime_data = SimpleNamespace(v1=list(coordinators), a01=[], b01=[])
+        entry.runtime_data = RoborockCoordinators()
+        for coordinator in coordinators:
+            entry.runtime_data.add(coordinator)
         return entry
 
     return _make
