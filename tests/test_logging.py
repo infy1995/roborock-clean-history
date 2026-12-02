@@ -1,3 +1,4 @@
+import json
 import logging
 from unittest.mock import AsyncMock, patch
 
@@ -8,11 +9,14 @@ from homeassistant.components.roborock.coordinator import (
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from roborock.exceptions import RoborockException
 
 import custom_components.roborock_dashboard.card as card_module
 from custom_components.roborock_dashboard.card import async_register_card
 from custom_components.roborock_dashboard.const import CARD_URL, DOMAIN
 from custom_components.roborock_dashboard.manager import short_id
+from tests.live_helpers import ACTIVE
+from tests.timeline_helpers import page
 
 from .test_setup import _announce, _coordinator, _setup_ours
 
@@ -188,10 +192,10 @@ async def test_secrets_are_never_logged(
         "duid-0000-ABCD",
         "My Private Robo",
         "home-id-424242",
+        "LIVE-SECRET-9a7c",
     ]
-    core = make_roborock_entry(
-        [_coordinator(secrets[2], device_info={"name": secrets[3]})]
-    )
+    coordinator = _coordinator(secrets[2], device_info={"name": secrets[3]})
+    core = make_roborock_entry([coordinator])
     hass.config_entries.async_update_entry(
         core,
         title=secrets[1],
@@ -199,6 +203,19 @@ async def test_secrets_are_never_logged(
     )
     entry = await _setup_ours(hass)
     assert entry.state is ConfigEntryState.LOADED
+
+    # A live refresh whose page carries a secret in a timeline value, then one
+    # whose failure message carries it.
+    api = coordinator.properties_api
+    secret_page = page(0, 2)
+    secret_page["events"][0]["e"] = json.dumps({"1": secrets[5], "2": 6})
+    api.command.send.side_effect = [secret_page, RoborockException(secrets[5])]
+    api.status.update(**ACTIVE)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    manager = entry.runtime_data[0]
+    assert len(manager.live.timeline.events) == 2
+    await manager.async_refresh_live(force=True)
+    assert api.command.send.await_count == 2
 
     flow = await hass.config_entries.options.async_init(entry.entry_id)
     with patch.object(hass.http, "async_register_static_paths", AsyncMock()):

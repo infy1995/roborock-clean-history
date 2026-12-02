@@ -7,6 +7,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from roborock import RoborockInCleaning, RoborockStateCode
+from roborock.exceptions import RoborockException
 
 from custom_components.roborock_dashboard import manager as manager_module
 from custom_components.roborock_dashboard.const import DOMAIN
@@ -19,7 +20,9 @@ from custom_components.roborock_dashboard.manager import (
 from custom_components.roborock_dashboard.parsing import (
     CleanTimeline,
     CleanTimelineEventType,
+    CleanTimelineParseError,
 )
+from custom_components.roborock_dashboard.source import LiveTimelineUnsupported
 from tests.live_helpers import (
     ACTIVE,
     IDLE,
@@ -587,3 +590,111 @@ async def test_cancelled_waiter_cancels_its_request(
     await asyncio.sleep(0)
     assert source.cancelled
     assert manager._task is None
+
+
+# --- failures ---------------------------------------------------------------
+
+
+FAILURES = [
+    RoborockException("SECRET-TOKEN-1f9d"),
+    CleanTimelineParseError("field 'e' is not valid JSON"),
+    TimeoutError("SECRET-TOKEN-1f9d"),
+    LiveTimelineUnsupported("robot has no live clean timeline"),
+]
+
+
+@pytest.mark.parametrize("error", FAILURES, ids=lambda e: type(e).__name__)
+async def test_failure_keeps_state_and_logs_once_at_debug(
+    hass: HomeAssistant,
+    clock: SimpleNamespace,
+    caplog: pytest.LogCaptureFixture,
+    error: Exception,
+) -> None:
+    manager, status, source = make_live_manager(
+        hass, [make_timeline(3), error, make_timeline(4)]
+    )
+    calls = record(manager)
+    await manager.async_start()
+    status.update(**ACTIVE)
+    await settle(hass)
+    before = manager.live
+    caplog.clear()
+
+    clock.now += 15
+    status.update(**ACTIVE, battery=44)
+    await settle(hass)
+    assert len(source.calls) == 2
+    assert manager.live.timeline is before.timeline
+    assert manager.live.last_event is before.last_event
+    assert manager.live.battery == 44  # status fields still follow core
+    assert len(calls) == 1  # no notification for a failed refresh
+    failed = [r for r in caplog.records if "refresh of ...1234 failed" in r.message]
+    assert [(r.levelno, r.getMessage()) for r in failed] == [
+        (
+            logging.DEBUG,
+            f"Live timeline refresh of ...1234 failed: {type(error).__name__}",
+        )
+    ]
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+    assert "SECRET" not in caplog.text
+
+    clock.now += 15
+    status.update(**ACTIVE)
+    await settle(hass)
+    assert len(manager.live.timeline.events) == 4
+    assert len(calls[1][1]) == 1  # only the event after the baseline
+    await manager.async_stop()
+
+
+async def test_failed_attempts_are_throttled(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, status, source = make_live_manager(
+        hass, [TimeoutError(), TimeoutError(), TimeoutError()]
+    )
+    await manager.async_start()
+    for _ in range(3):
+        clock.now += 4
+        status.update(**ACTIVE)
+        await settle(hass)
+    assert len(source.calls) == 1
+    clock.now += 15
+    status.update(**ACTIVE)
+    await settle(hass)
+    assert len(source.calls) == 2
+    await manager.async_stop()
+
+
+async def test_failed_final_refresh_is_not_retried(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, status, source = make_live_manager(
+        hass, [make_timeline(2), TimeoutError()]
+    )
+    await manager.async_start()
+    status.update(**ACTIVE)
+    await settle(hass)
+    status.update(**IDLE)
+    await settle(hass)
+    status.update(**IDLE)
+    await settle(hass)
+    assert len(source.calls) == 2
+    await manager.async_stop()
+
+
+async def test_failing_listener_does_not_break_the_refresh(
+    hass: HomeAssistant, clock: SimpleNamespace, caplog: pytest.LogCaptureFixture
+) -> None:
+    manager, status, _ = make_live_manager(hass, [make_timeline(2)])
+
+    def broken(live: LiveClean, events: tuple[Any, ...]) -> None:
+        raise RuntimeError("listener bug")
+
+    manager.add_live_listener(broken)
+    calls = record(manager)
+    await manager.async_start()
+    status.update(**ACTIVE)
+    await settle(hass)
+    assert len(calls) == 1
+    assert "A live clean listener failed" in caplog.text
+    await manager.async_stop()
