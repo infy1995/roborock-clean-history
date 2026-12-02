@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import voluptuous as vol
@@ -26,6 +27,8 @@ from .const import (
     DOMAIN,
     ROBOROCK_DOMAIN,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _number(minimum: int, maximum: int, unit: str) -> NumberSelector:
@@ -55,6 +58,7 @@ class CleanHistoryConfigFlow(ConfigFlow, domain=DOMAIN):
         if not self.hass.config_entries.async_entries(ROBOROCK_DOMAIN):
             return self.async_abort(reason="no_roborock")
         if user_input is not None:
+            _LOGGER.debug("Creating the Roborock Clean History entry")
             return self.async_create_entry(title="Roborock Clean History", data={})
         return self.async_show_form(step_id="user")
 

@@ -82,3 +82,21 @@ def lovelace_storage(hass: HomeAssistant, real_http: None) -> ResourceStorageCol
         yaml_dashboards={},
     )
     return resources
+
+
+@pytest.fixture(autouse=True)
+def card_bundle(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+):
+    """Point the integration at a stub bundle, whatever the build output is.
+
+    The real bundle is git-ignored and only built for releases, so tests must
+    neither need it nor change behavior when it happens to exist. A test that
+    wants it absent patches ``BUNDLE_PATH`` itself.
+    """
+    from custom_components.roborock_clean_history import card
+
+    stub = tmp_path_factory.mktemp("frontend") / "roborock-clean-history-card.js"
+    stub.write_text("// stub card bundle")
+    monkeypatch.setattr(card, "BUNDLE_PATH", stub)
+    return stub

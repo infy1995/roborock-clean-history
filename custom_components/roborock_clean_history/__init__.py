@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from homeassistant.config_entries import (
@@ -17,8 +18,18 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.typing import ConfigType
 
 from .card import async_register_card
-from .const import DOMAIN, ROBOROCK_DOMAIN, SIGNAL_COORDINATOR_ADDED
-from .manager import CleanHistoryManager
+from .const import (
+    CONF_LIVE_INTERVAL,
+    CONF_RETENTION,
+    DEFAULT_LIVE_INTERVAL,
+    DEFAULT_RETENTION,
+    DOMAIN,
+    ROBOROCK_DOMAIN,
+    SIGNAL_COORDINATOR_ADDED,
+)
+from .manager import CleanHistoryManager, short_id
+
+_LOGGER = logging.getLogger(__name__)
 
 type CleanHistoryConfigEntry = ConfigEntry[list[CleanHistoryManager]]
 
@@ -27,6 +38,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Serve the dashboard card once per Home Assistant start."""
+    _LOGGER.debug("Setting up Roborock Clean History (card registration)")
     await async_register_card(hass)
     return True
 
@@ -41,10 +53,18 @@ async def async_setup_entry(
     entry (loaded or not, present now or added later) and attaches a manager
     to each V1 coordinator, both the ones that exist now and the ones that follow.
     """
-    if not any(
-        core_entry.state is ConfigEntryState.LOADED
-        for core_entry in hass.config_entries.async_entries(ROBOROCK_DOMAIN)
-    ):
+    core_entries = hass.config_entries.async_entries(ROBOROCK_DOMAIN)
+    _LOGGER.debug(
+        "Setting up entry %s; core Roborock entries: %d (loaded: %d)",
+        entry.entry_id,
+        len(core_entries),
+        sum(1 for e in core_entries if e.state is ConfigEntryState.LOADED),
+    )
+    if not any(e.state is ConfigEntryState.LOADED for e in core_entries):
+        _LOGGER.debug(
+            "No loaded core Roborock entry (%d found); setup will be retried",
+            len(core_entries),
+        )
         raise ConfigEntryNotReady("No loaded Roborock entry yet")
 
     managers: list[CleanHistoryManager] = []
@@ -62,10 +82,16 @@ async def async_setup_entry(
         # connections above are removed by our own unload), so a stale one must be
         # inert: it only acts for the setup that registered it and while we exist.
         if active and hass.config_entries.async_get_entry(entry.entry_id):
+            _LOGGER.debug("Core Roborock entry unloaded; reloading %s", entry.entry_id)
             hass.config_entries.async_schedule_reload(entry.entry_id)
+        else:
+            _LOGGER.debug("Core Roborock entry unloaded; ignored (we are inactive)")
 
     async def attach(core_entry: ConfigEntry, coordinator: Any) -> None:
         if any(m.duid == coordinator.duid for m in managers):
+            _LOGGER.debug(
+                "Coordinator %s already attached; skipping", short_id(coordinator.duid)
+            )
             return
         if core_entry.entry_id not in reload_on_unload:
             # The managers of an unloaded core entry hold dead coordinators.
@@ -73,12 +99,26 @@ async def async_setup_entry(
             core_entry.async_on_unload(reload_this_entry)
         manager = CleanHistoryManager(hass, entry, coordinator)
         managers.append(manager)
+        _LOGGER.debug(
+            "Attached V1 coordinator %s of core entry %s",
+            short_id(coordinator.duid),
+            core_entry.entry_id,
+        )
         await manager.async_start()
 
     def watch(core_entry: ConfigEntry) -> None:
         async def coordinator_added(coordinator: Any) -> None:
             if coordinator in core_entry.runtime_data.v1:
+                _LOGGER.debug(
+                    "Core entry %s announced a new V1 coordinator", core_entry.entry_id
+                )
                 await attach(core_entry, coordinator)
+            else:
+                _LOGGER.debug(
+                    "Core entry %s announced a %s coordinator; not V1, ignored",
+                    core_entry.entry_id,
+                    type(coordinator).__name__,
+                )
 
         entry.async_on_unload(
             async_dispatcher_connect(
@@ -91,6 +131,7 @@ async def async_setup_entry(
     @callback
     def config_entry_changed(change: ConfigEntryChange, changed: ConfigEntry) -> None:
         if change is ConfigEntryChange.ADDED and changed.domain == ROBOROCK_DOMAIN:
+            _LOGGER.debug("Core Roborock entry %s added; watching it", changed.entry_id)
             watch(changed)
 
     entry.runtime_data = managers
@@ -109,6 +150,13 @@ async def async_setup_entry(
         if core_entry.state is ConfigEntryState.LOADED:
             for coordinator in core_entry.runtime_data.v1:
                 await attach(core_entry, coordinator)
+        else:
+            _LOGGER.debug(
+                "Core entry %s is not loaded (%s); waiting for its coordinators",
+                core_entry.entry_id,
+                core_entry.state,
+            )
+    _LOGGER.debug("Entry %s set up with %d manager(s)", entry.entry_id, len(managers))
     return True
 
 
@@ -116,6 +164,13 @@ async def _async_options_updated(
     hass: HomeAssistant, entry: CleanHistoryConfigEntry
 ) -> None:
     """Reload so new options take effect."""
+    _LOGGER.debug(
+        "Options of %s changed (retention_cleans=%s, "
+        "live_refresh_seconds=%s); reloading",
+        entry.entry_id,
+        entry.options.get(CONF_RETENTION, DEFAULT_RETENTION),
+        entry.options.get(CONF_LIVE_INTERVAL, DEFAULT_LIVE_INTERVAL),
+    )
     await hass.config_entries.async_reload(entry.entry_id)
 
 
@@ -123,6 +178,10 @@ async def async_unload_entry(
     hass: HomeAssistant, entry: CleanHistoryConfigEntry
 ) -> bool:
     """Stop all managers."""
+    _LOGGER.debug(
+        "Unloading entry %s (%d manager(s))", entry.entry_id, len(entry.runtime_data)
+    )
     for manager in entry.runtime_data:
         await manager.async_stop()
+    _LOGGER.debug("Entry %s unloaded", entry.entry_id)
     return True
