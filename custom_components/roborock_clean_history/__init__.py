@@ -38,6 +38,7 @@ async def async_setup_entry(
             hass.config_entries.async_schedule_reload(entry.entry_id)
 
     entry.async_on_unload(deactivate)
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
     for roborock_entry in hass.config_entries.async_entries(ROBOROCK_DOMAIN):
         if roborock_entry.state is not ConfigEntryState.LOADED:
@@ -53,6 +54,13 @@ async def async_setup_entry(
         await manager.async_start()
     entry.runtime_data = managers
     return True
+
+
+async def _async_options_updated(
+    hass: HomeAssistant, entry: CleanHistoryConfigEntry
+) -> None:
+    """Reload so new options take effect."""
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(
