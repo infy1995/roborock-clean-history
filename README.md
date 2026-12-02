@@ -22,3 +22,7 @@ repository (category: Integration) and install it from there.
 Tests run on Linux (WSL) only, with `scripts/wsl_test.sh`. The script creates
 a virtual environment outside the repository and installs the dev
 dependencies.
+
+The test environment uses Python 3.14 (the latest `pytest-homeassistant-custom-component`
+release installs and runs on it, so no older interpreter had to be pinned). Override
+with `PYTHON_VERSION` if needed.
