@@ -11,10 +11,14 @@ from homeassistant.config_entries import (
     ConfigEntryChange,
     ConfigEntryState,
 )
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.dispatcher import (
+    async_dispatcher_connect,
+    async_dispatcher_send,
+)
 from homeassistant.helpers.typing import ConfigType
 
 from .card import async_register_card
@@ -26,12 +30,15 @@ from .const import (
     DOMAIN,
     ROBOROCK_DOMAIN,
     SIGNAL_COORDINATOR_ADDED,
+    SIGNAL_MANAGER_ADDED,
 )
 from .manager import VacuumManager, short_id
 
 _LOGGER = logging.getLogger(__name__)
 
 type DashboardConfigEntry = ConfigEntry[list[VacuumManager]]
+
+PLATFORMS = [Platform.EVENT, Platform.SENSOR]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -103,6 +110,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: DashboardConfigEntry) ->
             core_entry.entry_id,
         )
         await manager.async_start()
+        async_dispatcher_send(
+            hass, SIGNAL_MANAGER_ADDED.format(entry.entry_id), manager
+        )
 
     def watch(core_entry: ConfigEntry) -> None:
         async def coordinator_added(coordinator: Any) -> None:
@@ -154,6 +164,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: DashboardConfigEntry) ->
                 core_entry.entry_id,
                 core_entry.state,
             )
+    # Entities come last: they pick up the managers that exist now and listen
+    # for the ones attached later.
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _LOGGER.debug("Entry %s set up with %d manager(s)", entry.entry_id, len(managers))
     return True
 
@@ -173,10 +186,13 @@ async def _async_options_updated(
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: DashboardConfigEntry) -> bool:
-    """Stop all managers."""
+    """Remove the entities, then stop all managers."""
     _LOGGER.debug(
         "Unloading entry %s (%d manager(s))", entry.entry_id, len(entry.runtime_data)
     )
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        _LOGGER.debug("Entities of entry %s did not unload", entry.entry_id)
+        return False
     for manager in entry.runtime_data:
         await manager.async_stop()
     _LOGGER.debug("Entry %s unloaded", entry.entry_id)

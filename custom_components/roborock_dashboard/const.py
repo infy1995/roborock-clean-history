@@ -17,3 +17,7 @@ CARD_URL = f"/{DOMAIN}/roborock-dashboard-card.js"
 # Core Roborock announces each coordinator it adds on this signal, formatted
 # with the core config entry id.
 SIGNAL_COORDINATOR_ADDED = "roborock_coordinator_added_{}"
+
+# Dispatched by the setup once a manager exists for a vacuum, formatted with
+# our config entry id; the entity platforms add the entities for it.
+SIGNAL_MANAGER_ADDED = f"{DOMAIN}_manager_added_{{}}"

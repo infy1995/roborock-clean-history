@@ -1,3 +1,4 @@
+import logging
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -11,11 +12,13 @@ from homeassistant.components.roborock.coordinator import (
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.roborock_dashboard import CONFIG_SCHEMA
 from custom_components.roborock_dashboard.const import DOMAIN
+from custom_components.roborock_dashboard.entity import async_get_core_device
 from custom_components.roborock_dashboard.manager import (
     VacuumManager,
     async_get_managers,
@@ -106,18 +109,17 @@ async def test_unload_stops_managers(hass: HomeAssistant, make_roborock_entry) -
     assert entry.state is ConfigEntryState.NOT_LOADED
 
 
-async def test_device_entry_resolves_core_device(
+async def test_core_device_lookup_finds_the_core_device(
     hass: HomeAssistant, make_roborock_entry
 ) -> None:
     roborock_entry = make_roborock_entry([_coordinator("duid1")])
-    manager = VacuumManager(hass, None, _coordinator("duid1"))
-    assert manager.device_entry is None
+    assert async_get_core_device(hass, "duid1") is None
 
     device = dr.async_get(hass).async_get_or_create(
         config_entry_id=roborock_entry.entry_id,
         identifiers={("roborock", "duid1")},
     )
-    assert manager.device_entry == device
+    assert async_get_core_device(hass, "duid1") == device
 
 
 async def test_non_loaded_roborock_entry_is_skipped(
@@ -427,3 +429,182 @@ def test_yaml_configuration_is_reported_as_unsupported(
     config = {DOMAIN: {}}
     assert CONFIG_SCHEMA(config) == config
     assert "does not support YAML setup" in caplog.text
+
+
+def _register_core_device(
+    hass: HomeAssistant,
+    core_entry: MockConfigEntry,
+    duid: str,
+    name: str | None = None,
+) -> dr.DeviceEntry:
+    """Register the device core creates for a vacuum, owned by the core entry."""
+    return dr.async_get(hass).async_get_or_create(
+        config_entry_id=core_entry.entry_id,
+        identifiers={("roborock", duid)},
+        name=name or f"Vacuum {duid}",
+    )
+
+
+def _our_entities(hass: HomeAssistant, entry: MockConfigEntry) -> list[str]:
+    return sorted(
+        e.unique_id
+        for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    )
+
+
+def _entities_of(duid: str) -> list[str]:
+    return sorted(
+        f"{DOMAIN}_{duid}_{key}"
+        for key in ("clean_timeline", "last_clean_event", "live_timeline_events")
+    )
+
+
+async def test_entities_added_for_manager_attached_later(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry([_coordinator("a")])
+    _register_core_device(hass, core_entry, "a")
+    entry = await _setup_ours(hass)
+    assert _our_entities(hass, entry) == _entities_of("a")
+
+    _register_core_device(hass, core_entry, "b")
+    _announce(hass, core_entry, _coordinator("b"))
+    await hass.async_block_till_done()
+    assert _our_entities(hass, entry) == sorted(_entities_of("a") + _entities_of("b"))
+
+    # Announcing a manager again (or an old one) adds nothing.
+    for manager in entry.runtime_data:
+        async_dispatcher_send(hass, f"{DOMAIN}_manager_added_{entry.entry_id}", manager)
+    await hass.async_block_till_done()
+    assert _our_entities(hass, entry) == sorted(_entities_of("a") + _entities_of("b"))
+
+
+async def test_entities_wait_for_the_core_device_of_a_late_vacuum(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry([])
+    entry = await _setup_ours(hass)
+
+    # The manager exists, but core has not created the device yet.
+    _announce(hass, core_entry, _coordinator("a"))
+    await hass.async_block_till_done()
+    assert [m.duid for m in entry.runtime_data] == ["a"]
+    assert _our_entities(hass, entry) == []
+    assert list(dr.async_get(hass).devices) == []
+
+    # Another vacuum's device does not release the entities.
+    other = _register_core_device(hass, core_entry, "other")
+    dr.async_get(hass).async_update_device(other.id, name="Renamed")  # not a creation
+    await hass.async_block_till_done()
+    assert _our_entities(hass, entry) == []
+
+    # A second announcement while waiting does not add a second wait.
+    async_dispatcher_send(
+        hass, f"{DOMAIN}_manager_added_{entry.entry_id}", entry.runtime_data[0]
+    )
+    device = _register_core_device(hass, core_entry, "a", "Kitchen")
+    await hass.async_block_till_done()
+    assert _our_entities(hass, entry) == _entities_of("a")
+    for entity in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id):
+        assert entity.device_id == device.id
+
+    # The wait is over: further device registry events change nothing.
+    _register_core_device(hass, core_entry, "another")
+    await hass.async_block_till_done()
+    assert _our_entities(hass, entry) == _entities_of("a")
+
+
+async def test_core_device_registered_before_the_announcement_is_used(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry([])
+    entry = await _setup_ours(hass)
+    device = _register_core_device(hass, core_entry, "a", "Kitchen")
+    _announce(hass, core_entry, _coordinator("a"))
+    await hass.async_block_till_done()
+    assert _our_entities(hass, entry) == _entities_of("a")
+    state = hass.states.get("event.kitchen_clean_timeline")
+    assert state is not None
+    assert (
+        er.async_get(hass).async_get("event.kitchen_clean_timeline").device_id
+        == device.id
+    )
+
+
+async def test_unload_removes_the_wait_for_a_core_device(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry([])
+    entry = await _setup_ours(hass)
+    _announce(hass, core_entry, _coordinator("a"))
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+    _register_core_device(hass, core_entry, "a")
+    await hass.async_block_till_done()
+    assert _our_entities(hass, entry) == []
+
+
+async def test_reload_adds_the_entities_again_without_duplicates(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry([_coordinator("a")])
+    _register_core_device(hass, core_entry, "a", "Kitchen")
+    entry = await _setup_ours(hass)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert _our_entities(hass, entry) == _entities_of("a")
+    assert hass.states.get("event.kitchen_clean_timeline") is not None
+
+
+async def test_late_manager_signal_is_ignored_after_unload(
+    hass: HomeAssistant, make_roborock_entry, caplog: pytest.LogCaptureFixture
+) -> None:
+    core_entry = make_roborock_entry([_coordinator("a")])
+    _register_core_device(hass, core_entry, "a")
+    entry = await _setup_ours(hass)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    before = _our_entities(hass, entry)
+
+    _register_core_device(hass, core_entry, "b")
+    late = VacuumManager(hass, entry, _coordinator("b"))
+    async_dispatcher_send(hass, f"{DOMAIN}_manager_added_{entry.entry_id}", late)
+    await hass.async_block_till_done()
+
+    assert _our_entities(hass, entry) == before
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+async def test_removing_our_entry_leaves_the_core_device(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry([_coordinator("a")])
+    device = _register_core_device(hass, core_entry, "a")
+    entry = await _setup_ours(hass)
+    assert _our_entities(hass, entry) == _entities_of("a")
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert dr.async_get(hass).async_get(device.id) is not None
+    assert er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id) == []
+
+
+async def test_a_device_of_another_integration_is_not_the_core_device(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry([])
+    entry = await _setup_ours(hass)
+    other = MockConfigEntry(domain="other")
+    other.add_to_hass(hass)
+    dr.async_get(hass).async_get_or_create(
+        config_entry_id=other.entry_id, identifiers={("roborock", "a")}
+    )
+    _announce(hass, core_entry, _coordinator("a"))
+    await hass.async_block_till_done()
+    assert _our_entities(hass, entry) == []
+
+    _register_core_device(hass, core_entry, "a")
+    await hass.async_block_till_done()
+    assert _our_entities(hass, entry) == _entities_of("a")

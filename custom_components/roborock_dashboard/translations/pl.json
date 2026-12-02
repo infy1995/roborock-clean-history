@@ -25,5 +25,86 @@
         }
       }
     }
+  },
+  "entity": {
+    "event": {
+      "clean_timeline": {
+        "name": "Oś czasu sprzątania",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "state_change": "Zmiana stanu",
+              "parameter_set": "Ustawienie parametrów",
+              "parameter_change": "Zmiana parametrów",
+              "dust_collection_check": "Sprawdzenie opróżniania kurzu",
+              "mop_wash_check": "Sprawdzenie mycia mopa",
+              "clean_start": "Start sprzątania",
+              "error": "Błąd",
+              "segment_enter": "Wjazd do pokoju",
+              "segment_clean_start": "Start sprzątania pokoju",
+              "segment_clean_end": "Koniec sprzątania pokoju",
+              "carpet_first": "Najpierw dywany",
+              "carpet_mop_lift": "Mop podniesiony na dywanie",
+              "carpet_chassis_lift": "Podwozie podniesione na dywanie",
+              "will_clean": "Zaplanowane sprzątanie",
+              "return_to_self_clean": "Powrót do samooczyszczania",
+              "mop_wash_start": "Start mycia mopa",
+              "mop_wash_end": "Koniec mycia mopa",
+              "dust_collection_start": "Start opróżniania kurzu",
+              "mop_attach": "Założenie mopa",
+              "mop_detach": "Zdjęcie mopa",
+              "mop_change_end": "Koniec wymiany mopa",
+              "supplement_clean_start": "Start dosprzątania",
+              "supplement_clean_end": "Koniec dosprzątania",
+              "segment_skipped": "Pominięty pokój",
+              "tidy_up": "Porządkowanie ramieniem",
+              "object_move": "Przesunięcie obiektu",
+              "task_end": "Koniec zadania",
+              "clean_resume": "Wznowienie sprzątania",
+              "unknown": "Nieznane"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "last_clean_event": {
+        "name": "Ostatnie zdarzenie sprzątania",
+        "state": {
+          "state_change": "Zmiana stanu",
+          "parameter_set": "Ustawienie parametrów",
+          "parameter_change": "Zmiana parametrów",
+          "dust_collection_check": "Sprawdzenie opróżniania kurzu",
+          "mop_wash_check": "Sprawdzenie mycia mopa",
+          "clean_start": "Start sprzątania",
+          "error": "Błąd",
+          "segment_enter": "Wjazd do pokoju",
+          "segment_clean_start": "Start sprzątania pokoju",
+          "segment_clean_end": "Koniec sprzątania pokoju",
+          "carpet_first": "Najpierw dywany",
+          "carpet_mop_lift": "Mop podniesiony na dywanie",
+          "carpet_chassis_lift": "Podwozie podniesione na dywanie",
+          "will_clean": "Zaplanowane sprzątanie",
+          "return_to_self_clean": "Powrót do samooczyszczania",
+          "mop_wash_start": "Start mycia mopa",
+          "mop_wash_end": "Koniec mycia mopa",
+          "dust_collection_start": "Start opróżniania kurzu",
+          "mop_attach": "Założenie mopa",
+          "mop_detach": "Zdjęcie mopa",
+          "mop_change_end": "Koniec wymiany mopa",
+          "supplement_clean_start": "Start dosprzątania",
+          "supplement_clean_end": "Koniec dosprzątania",
+          "segment_skipped": "Pominięty pokój",
+          "tidy_up": "Porządkowanie ramieniem",
+          "object_move": "Przesunięcie obiektu",
+          "task_end": "Koniec zadania",
+          "clean_resume": "Wznowienie sprzątania",
+          "unknown_event": "Nieznane zdarzenie"
+        }
+      },
+      "live_timeline_events": {
+        "name": "Zdarzenia osi czasu na żywo"
+      }
+    }
   }
 }
