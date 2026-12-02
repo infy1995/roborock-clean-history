@@ -1,0 +1,49 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: input
+    id: robot
+    attributes:
+      label: Robot model
+      placeholder: e.g. Roborock S8 Pro Ultra
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      placeholder: e.g. 2026.10.4
+    validations:
+      required: true
+  - type: input
+    id: integration_version
+    attributes:
+      label: Roborock Clean History version
+      placeholder: e.g. 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: core_works
+    attributes:
+      label: Does the core Roborock integration work?
+      options:
+        - "Yes"
+        - "No"
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: >-
+        Privacy reminder: remove tokens, your account email and anything
+        that shows maps before pasting.
+      render: text

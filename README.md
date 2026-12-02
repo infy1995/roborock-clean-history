@@ -47,6 +47,9 @@ CI (`.github/workflows`) runs ruff, the Python tests and the card checks. The
 hassfest and HACS validation workflows run only on GitHub; they cannot be run
 locally.
 
+Contributions: see `CONTRIBUTING.md`; a development Home Assistant in Docker is
+described in `dev/README.md`. Security: see `SECURITY.md`.
+
 Test fixtures must follow the policy in `tests/fixtures/README.md` (enforced by
 a test).
 
@@ -67,6 +70,10 @@ it from there (`card/package.json` keeps a fixed private `0.0.0`).
 heading in `CHANGELOG.md`; while the changelog has no released section yet it
 is not compared. CI runs the check, and the release workflow runs it with
 `--tag`, which also requires a released changelog section equal to the tag.
+
+Only the repository owner can publish a release: the release job runs only when
+the workflow was triggered by the owner, and `.github/CODEOWNERS` assigns the
+version, changelog, workflow and script files to the owner.
 
 Releasing is bumping the version; no tag is created by hand. To release, with
 your changes already listed under `## [Unreleased]` in `CHANGELOG.md`:
