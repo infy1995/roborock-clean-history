@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pytest
 
+from custom_components.roborock_dashboard.parsing import CleanTimelineEventType
+
 COMPONENT = Path(__file__).parent.parent / "custom_components" / "roborock_dashboard"
 
 
@@ -34,3 +36,35 @@ def test_polish_translation_has_same_keys() -> None:
 def test_flow_abort_reasons_have_strings(reason: str) -> None:
     for name in ("strings.json", "translations/pl.json"):
         assert reason in _load(COMPONENT / name)["config"]["abort"]
+
+
+@pytest.mark.parametrize(
+    "name", ["strings.json", "translations/en.json", "translations/pl.json"]
+)
+def test_translations_exist_for_entities_in_en_and_pl(name: str) -> None:
+    entity = _load(COMPONENT / name)["entity"]
+    event_types = {t.name for t in CleanTimelineEventType}
+
+    clean_timeline = entity["event"]["clean_timeline"]
+    assert clean_timeline["name"]
+    states = clean_timeline["state_attributes"]["event_type"]["state"]
+    assert set(states) == event_types
+    assert all(states.values())
+
+    last_event = entity["sensor"]["last_clean_event"]
+    assert last_event["name"]
+    assert set(last_event["state"]) == event_types
+    assert all(last_event["state"].values())
+    assert entity["sensor"]["live_timeline_events"]["name"]
+
+
+def test_polish_entity_names() -> None:
+    entity = _load(COMPONENT / "translations" / "pl.json")["entity"]
+    assert entity["event"]["clean_timeline"]["name"] == "Oś czasu sprzątania"
+    assert (
+        entity["sensor"]["last_clean_event"]["name"] == "Ostatnie zdarzenie sprzątania"
+    )
+    assert (
+        entity["sensor"]["live_timeline_events"]["name"]
+        == "Zdarzenia osi czasu na żywo"
+    )

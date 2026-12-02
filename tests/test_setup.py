@@ -483,7 +483,7 @@ async def test_reload_adds_the_entities_again_without_duplicates(
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.LOADED
     assert _our_entities(hass, entry) == _entities_of("a")
-    assert hass.states.get("event.mock_title") is not None
+    assert hass.states.get("event.mock_title_clean_timeline") is not None
 
 
 async def test_late_manager_signal_is_ignored_after_unload(

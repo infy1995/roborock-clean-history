@@ -25,5 +25,86 @@
         }
       }
     }
+  },
+  "entity": {
+    "event": {
+      "clean_timeline": {
+        "name": "Clean timeline",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "state_change": "State change",
+              "parameter_set": "Parameters set",
+              "parameter_change": "Parameters changed",
+              "dust_collection_check": "Dust collection check",
+              "mop_wash_check": "Mop wash check",
+              "clean_start": "Clean start",
+              "error": "Error",
+              "segment_enter": "Entering room",
+              "segment_clean_start": "Room clean start",
+              "segment_clean_end": "Room clean end",
+              "carpet_first": "Carpet first",
+              "carpet_mop_lift": "Mop lifted on carpet",
+              "carpet_chassis_lift": "Chassis lifted on carpet",
+              "will_clean": "Planned cleaning",
+              "return_to_self_clean": "Return to self-clean",
+              "mop_wash_start": "Mop wash start",
+              "mop_wash_end": "Mop wash end",
+              "dust_collection_start": "Dust collection start",
+              "mop_attach": "Mop attached",
+              "mop_detach": "Mop removed",
+              "mop_change_end": "Mop change finished",
+              "supplement_clean_start": "Touch-up start",
+              "supplement_clean_end": "Touch-up end",
+              "segment_skipped": "Room skipped",
+              "tidy_up": "Tidying with the arm",
+              "object_move": "Object moved",
+              "task_end": "Task end",
+              "clean_resume": "Clean resume",
+              "unknown": "Unknown"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "last_clean_event": {
+        "name": "Last clean event",
+        "state": {
+          "state_change": "State change",
+          "parameter_set": "Parameters set",
+          "parameter_change": "Parameters changed",
+          "dust_collection_check": "Dust collection check",
+          "mop_wash_check": "Mop wash check",
+          "clean_start": "Clean start",
+          "error": "Error",
+          "segment_enter": "Entering room",
+          "segment_clean_start": "Room clean start",
+          "segment_clean_end": "Room clean end",
+          "carpet_first": "Carpet first",
+          "carpet_mop_lift": "Mop lifted on carpet",
+          "carpet_chassis_lift": "Chassis lifted on carpet",
+          "will_clean": "Planned cleaning",
+          "return_to_self_clean": "Return to self-clean",
+          "mop_wash_start": "Mop wash start",
+          "mop_wash_end": "Mop wash end",
+          "dust_collection_start": "Dust collection start",
+          "mop_attach": "Mop attached",
+          "mop_detach": "Mop removed",
+          "mop_change_end": "Mop change finished",
+          "supplement_clean_start": "Touch-up start",
+          "supplement_clean_end": "Touch-up end",
+          "segment_skipped": "Room skipped",
+          "tidy_up": "Tidying with the arm",
+          "object_move": "Object moved",
+          "task_end": "Task end",
+          "clean_resume": "Clean resume",
+          "unknown": "Unknown"
+        }
+      },
+      "live_timeline_events": {
+        "name": "Live timeline events"
+      }
+    }
   }
 }
