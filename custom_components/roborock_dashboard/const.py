@@ -9,6 +9,8 @@ CONF_RETENTION = "retention_cleans"
 CONF_LIVE_INTERVAL = "live_refresh_seconds"
 DEFAULT_RETENTION = 100
 DEFAULT_LIVE_INTERVAL = 15
+MIN_LIVE_INTERVAL = 5
+MAX_LIVE_INTERVAL = 120
 
 CARD_URL = f"/{DOMAIN}/roborock-dashboard-card.js"
 

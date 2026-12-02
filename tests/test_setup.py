@@ -20,6 +20,7 @@ from custom_components.roborock_dashboard.manager import (
     VacuumManager,
     async_get_managers,
 )
+from tests.live_helpers import make_properties_api
 
 
 def _coordinator(
@@ -28,7 +29,12 @@ def _coordinator(
     kind: type = RoborockDataUpdateCoordinator,
 ) -> Mock:
     """Return a stand-in that core's ``isinstance`` checks accept as ``kind``."""
-    return Mock(spec=kind, duid=duid, device_info=device_info or {})
+    return Mock(
+        spec=kind,
+        duid=duid,
+        device_info=device_info or {},
+        properties_api=make_properties_api(),
+    )
 
 
 async def _setup_ours(hass: HomeAssistant) -> MockConfigEntry:
