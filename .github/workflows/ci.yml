@@ -24,6 +24,8 @@ jobs:
           cache: pip
       - name: Install dev dependencies
         run: pip install pytest-homeassistant-custom-component pytest-cov ruff python-roborock
+      - name: Check version consistency
+        run: python scripts/check_versions.py
       - name: Ruff check
         run: ruff check .
       - name: Ruff format

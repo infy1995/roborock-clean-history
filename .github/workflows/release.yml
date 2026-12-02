@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Check that the versions match the tag
+        run: python scripts/check_versions.py --tag "$GITHUB_REF_NAME"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: card/package-lock.json
+      - name: Build the card bundle
+        working-directory: card
+        run: |
+          npm ci
+          npm run verify
+      - name: Zip the integration
+        working-directory: custom_components/roborock_clean_history
+        run: zip -r "$GITHUB_WORKSPACE/roborock_clean_history.zip" . -x "__pycache__/*" "*/__pycache__/*"
+      - name: Extract the release notes
+        run: python scripts/changelog_section.py "${GITHUB_REF_NAME#v}" > release-notes.md
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" roborock_clean_history.zip
+          --title "$GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag
