@@ -120,9 +120,11 @@ element, closed by default) with GitHub's generated list: the title and author
 of every pull request merged since the previous release, and "New
 Contributors". The "Full Changelog" compare link stays visible below the block.
 The release job asks the API for the generated notes (starting after the latest
-release) and `scripts/release_notes.py`, which the build job passes on with the
-zip, puts the pieces together; when no pull request was merged, there is no
-block. Pull requests are squash-merged, so each PR title becomes one commit on `main`
+release other than the one being released) and `scripts/release_notes.py`,
+which the release job checks out from the released commit (it is the only file
+checked out there; nothing built by the build job is run), puts the pieces
+together; when no pull request was merged, there is no block. Keep HTML out of
+PR titles, because it could break the collapsed layout. Pull requests are squash-merged, so each PR title becomes one commit on `main`
 and one line in that list; write PR titles as Conventional Commit lines (for
 example `feat: add the current clean card`) and the description as the commit
 body. HACS installs the zip (`zip_release` in `hacs.json`), so the
