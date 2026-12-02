@@ -165,6 +165,7 @@ async def test_option_float_interval_is_cast_and_clamped(hass: HomeAssistant) ->
     assert interval({"live_refresh_seconds": 500}) == 120
     assert interval({"live_refresh_seconds": None}) == 15
     assert interval({"live_refresh_seconds": "soon"}) == 15
+    assert interval({"live_refresh_seconds": float("inf")}) == 15
 
 
 async def test_start_subscribes_and_stop_unsubscribes(hass: HomeAssistant) -> None:
@@ -202,13 +203,19 @@ async def test_status_update_after_stop_is_ignored(hass: HomeAssistant) -> None:
 
 
 async def test_status_errors_never_reach_core(
-    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     manager, status, _ = make_manager(hass)
     await manager.async_start()
-    status.state = "not an enum"  # has no ``name``: reading the fields fails
-    status.callbacks[0]()  # does not raise
-    assert "Status update of ...1234 ignored: AttributeError" in caplog.text
+
+    def boom() -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(manager, "_schedule", boom)
+    status.update(**ACTIVE)  # does not raise
+    assert "Status update of ...1234 ignored: RuntimeError" in caplog.text
     assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
     await manager.async_stop()
 
@@ -777,4 +784,55 @@ async def test_robot_without_live_support_still_gets_status_notifications(
     assert [(c[0].duration_s, c[1]) for c in calls] == [(12, ()), (13, ())]
     assert calls[-1][0].area_m2 == 3.0
     assert source.calls == []
+    await manager.async_stop()
+
+
+async def test_shrinking_timeline_with_the_same_begin_fires_everything(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, status, _ = make_live_manager(hass, [make_timeline(5), make_timeline(3)])
+    calls = record(manager)
+    await manager.async_start()
+    status.update(**ACTIVE)
+    await settle(hass)
+    clock.now += 15
+    status.update(**ACTIVE, clean_time=5)
+    await settle(hass)
+    assert [len(events) for _, events in calls] == [5, 3]
+
+
+class OddStatus:
+    """A status whose attributes raise or have unexpected types."""
+
+    state = object()  # no ``name``
+    clean_time = "soon"
+
+    @property
+    def battery(self) -> int:
+        raise RuntimeError("no battery")
+
+    @property
+    def in_cleaning(self) -> int:
+        raise RuntimeError("no clean flag")
+
+    @property
+    def clean_area(self) -> int:
+        raise RuntimeError("no area")
+
+    def add_update_listener(self, callback: Any) -> Any:
+        return lambda: None
+
+
+async def test_odd_status_objects_never_break_the_manager(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, _, _ = make_live_manager(hass, [make_timeline(2)], OddStatus())
+    assert manager.live.active is False
+    assert manager.live.state is None
+    await manager.async_start()
+    calls = record(manager)
+    await manager.async_refresh_live(force=True)
+    assert len(calls) == 1
+    assert (manager.live.battery, manager.live.area_m2) == (None, None)
+    assert manager.live.duration_s is None
     await manager.async_stop()

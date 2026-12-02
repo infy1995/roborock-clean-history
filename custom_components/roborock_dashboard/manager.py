@@ -41,6 +41,14 @@ def short_id(duid: str) -> str:
     return f"...{duid[-4:]}"
 
 
+def _read(obj: Any, name: str) -> Any:
+    """Read an attribute of a status object; odd objects give ``None``."""
+    try:
+        return getattr(obj, name, None)
+    except Exception:
+        return None
+
+
 def is_clean_active(status: Any) -> bool:
     """Whether a clean is in progress according to core's status trait.
 
@@ -49,7 +57,7 @@ def is_clean_active(status: Any) -> bool:
     mop, docking, returning home) count only while such a clean is open, so the
     open clean decides on its own. Missing or ``None`` attributes mean idle.
     """
-    in_cleaning = getattr(status, "in_cleaning", None)
+    in_cleaning = _read(status, "in_cleaning")
     return in_cleaning is not None and in_cleaning != RoborockInCleaning.complete
 
 
@@ -130,7 +138,7 @@ class VacuumManager:
         raw = self.entry.options.get(CONF_LIVE_INTERVAL, DEFAULT_LIVE_INTERVAL)
         try:
             seconds = int(raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             seconds = DEFAULT_LIVE_INTERVAL
         return max(MIN_LIVE_INTERVAL, min(MAX_LIVE_INTERVAL, seconds))
 
@@ -152,14 +160,14 @@ class VacuumManager:
     def _status_fields(self) -> dict[str, Any]:
         """Read the live fields that come from core's status trait."""
         status = self.coordinator.properties_api.status
-        state = getattr(status, "state", None)
-        battery = getattr(status, "battery", None)
-        area = getattr(status, "clean_area", None)
-        duration = getattr(status, "clean_time", None)
+        name = _read(_read(status, "state"), "name")
+        battery = _read(status, "battery")
+        area = _read(status, "clean_area")
+        duration = _read(status, "clean_time")
         return {
             "active": is_clean_active(status),
             "supports_live": self.source.supports_live,
-            "state": None if state is None else state.name,
+            "state": name if isinstance(name, str) else None,
             "battery": battery if isinstance(battery, int) else None,
             # Core reports the area in mm2.
             "area_m2": (
@@ -254,7 +262,9 @@ class VacuumManager:
         task = self.entry.async_create_background_task(
             self.hass, self._refresh(), f"{DOMAIN} live timeline {short_id(self.duid)}"
         )
-        # Home Assistant starts tasks eagerly, so one may already be done here.
+        # Home Assistant starts tasks eagerly, so one may already be done here
+        # (a source that never suspends); its listeners then ran before this
+        # point, and the in-flight slot is simply never taken.
         if not task.done():
             self._task = task
             task.add_done_callback(self._refresh_done)
@@ -291,7 +301,10 @@ class VacuumManager:
         if self._baseline_pending:
             fired: tuple[CleanTimelineEvent, ...] = ()
             self._baseline_pending = False
-        elif timeline.begin != previous.begin:
+        elif timeline.begin != previous.begin or len(timeline.events) < len(
+            previous.events
+        ):
+            # A new clean, or a list that was rebuilt shorter: all of it is new.
             fired = tuple(timeline.events)
         else:
             fired = tuple(timeline.events[len(previous.events) :])
