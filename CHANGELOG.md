@@ -9,6 +9,8 @@ changes bump the minor version.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-02
+
 ### Added
 
 - Debug and warning logging for setup, attaching to the core Roborock
