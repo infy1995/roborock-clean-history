@@ -7,3 +7,11 @@ line-length = 88
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.coverage.run]
+branch = true
+source = ["custom_components/roborock_clean_history"]
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true

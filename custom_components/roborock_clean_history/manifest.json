@@ -1,0 +1,13 @@
+{
+  "domain": "roborock_clean_history",
+  "name": "Roborock Clean History",
+  "codeowners": ["@infy1995"],
+  "config_flow": true,
+  "dependencies": ["roborock", "http", "frontend", "lovelace", "websocket_api"],
+  "documentation": "https://github.com/infy1995/roborock-clean-history",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/infy1995/roborock-clean-history/issues",
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

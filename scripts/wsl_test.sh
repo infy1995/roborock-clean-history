@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Run the test suite in WSL. Usage: wsl -- bash -l scripts/wsl_test.sh [pytest args]
+# Run the test suite with coverage in WSL.
+# Usage: wsl -- bash -l scripts/wsl_test.sh [pytest args]
+# Set REFRESH=1 to reinstall the dev dependencies into the existing venv.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export UV_PROJECT_ENVIRONMENT="$HOME/.venvs/roborock-clean-history"
@@ -7,7 +9,11 @@ VENV="$UV_PROJECT_ENVIRONMENT"
 PYTHON_VERSION="${PYTHON_VERSION:-3.14}"
 if [ ! -x "$VENV/bin/python" ]; then
   uv venv --python "$PYTHON_VERSION" "$VENV"
-  uv pip install --python "$VENV/bin/python" -q \
-    pytest-homeassistant-custom-component ruff python-roborock
+  REFRESH=1
 fi
-exec "$VENV/bin/python" -m pytest -p no:cacheprovider "$@"
+if [ "${REFRESH:-0}" = "1" ]; then
+  uv pip install --python "$VENV/bin/python" -q \
+    pytest-homeassistant-custom-component pytest-cov ruff python-roborock
+fi
+exec "$VENV/bin/python" -m pytest -p no:cacheprovider \
+  --cov --cov-report=term-missing "$@"
