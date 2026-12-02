@@ -1,4 +1,4 @@
-"""Roborock Clean History: per-clean history on top of the core integration."""
+"""Roborock Dashboard: per-clean history on top of the core integration."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Serve the dashboard card once per Home Assistant start."""
-    _LOGGER.debug("Setting up Roborock Clean History (card registration)")
+    _LOGGER.debug("Setting up Roborock Dashboard (card registration)")
     await async_register_card(hass)
     return True
 

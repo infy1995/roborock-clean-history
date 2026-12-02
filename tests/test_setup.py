@@ -14,9 +14,9 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.roborock_clean_history import CONFIG_SCHEMA
-from custom_components.roborock_clean_history.const import DOMAIN
-from custom_components.roborock_clean_history.manager import (
+from custom_components.roborock_dashboard import CONFIG_SCHEMA
+from custom_components.roborock_dashboard.const import DOMAIN
+from custom_components.roborock_dashboard.manager import (
     CleanHistoryManager,
     async_get_managers,
 )
@@ -331,7 +331,7 @@ async def test_other_domains_added_later_are_not_watched(
     make_roborock_entry([_coordinator("a")])
     entry = await _setup_ours(hass)
     with patch(
-        "custom_components.roborock_clean_history.async_dispatcher_connect"
+        "custom_components.roborock_dashboard.async_dispatcher_connect"
     ) as connect_mock:
         await hass.config_entries.async_add(MockConfigEntry(domain="other"))
         await hass.async_block_till_done()

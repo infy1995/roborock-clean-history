@@ -5,7 +5,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.roborock_clean_history.const import (
+from custom_components.roborock_dashboard.const import (
     CONF_LIVE_INTERVAL,
     CONF_RETENTION,
     DOMAIN,
@@ -28,7 +28,7 @@ async def test_user_flow_creates_entry(
 
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == "Roborock Clean History"
+    assert result["title"] == "Roborock Dashboard"
     assert result["data"] == {}
 
 

@@ -8,7 +8,7 @@ on:
   push:
     branches: [main]
     paths:
-      - custom_components/roborock_clean_history/manifest.json
+      - custom_components/roborock_dashboard/manifest.json
   workflow_dispatch:
 
 permissions:
@@ -94,7 +94,7 @@ jobs:
           npm run verify
       - name: Zip the integration
         if: steps.decide.outputs.release_needed == 'true'
-        working-directory: custom_components/roborock_clean_history
+        working-directory: custom_components/roborock_dashboard
         run: zip -r "$GITHUB_WORKSPACE/roborock_clean_history.zip" . -x "__pycache__/*" "*/__pycache__/*"
       - name: Extract the release notes
         if: steps.decide.outputs.release_needed == 'true'

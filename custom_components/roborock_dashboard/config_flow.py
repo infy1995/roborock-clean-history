@@ -1,4 +1,4 @@
-"""Config flow for Roborock Clean History."""
+"""Config flow for Roborock Dashboard."""
 
 from __future__ import annotations
 
@@ -58,8 +58,8 @@ class CleanHistoryConfigFlow(ConfigFlow, domain=DOMAIN):
         if not self.hass.config_entries.async_entries(ROBOROCK_DOMAIN):
             return self.async_abort(reason="no_roborock")
         if user_input is not None:
-            _LOGGER.debug("Creating the Roborock Clean History entry")
-            return self.async_create_entry(title="Roborock Clean History", data={})
+            _LOGGER.debug("Creating the Roborock Dashboard entry")
+            return self.async_create_entry(title="Roborock Dashboard", data={})
         return self.async_show_form(step_id="user")
 
     @staticmethod

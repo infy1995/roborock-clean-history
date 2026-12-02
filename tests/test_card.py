@@ -12,8 +12,8 @@ from homeassistant.components.lovelace.resources import (
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
-from custom_components.roborock_clean_history.card import async_register_card
-from custom_components.roborock_clean_history.const import CARD_URL, DOMAIN
+from custom_components.roborock_dashboard.card import async_register_card
+from custom_components.roborock_dashboard.const import CARD_URL, DOMAIN
 
 MANIFEST = Path(__file__).parents[1] / "custom_components" / DOMAIN / "manifest.json"
 VERSION = json.loads(MANIFEST.read_text())["version"]
@@ -88,7 +88,7 @@ async def test_yaml_resources_fall_back_to_extra_js_url(
         yaml_dashboards={},
     )
     with patch(
-        "custom_components.roborock_clean_history.card.add_extra_js_url"
+        "custom_components.roborock_dashboard.card.add_extra_js_url"
     ) as add_url:
         await async_register_card(hass)
 
@@ -100,7 +100,7 @@ async def test_static_path_serves_bundle(
 ) -> None:
     stub = tmp_path / "card.js"
     stub.write_text("// stub roborock-clean-history-card bundle")
-    with patch("custom_components.roborock_clean_history.card.BUNDLE_PATH", stub):
+    with patch("custom_components.roborock_dashboard.card.BUNDLE_PATH", stub):
         assert await async_setup_component(hass, DOMAIN, {})
     client = await hass_client()
 

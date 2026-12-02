@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 OUT = Path(__file__).resolve().parent.parent / (
-    "custom_components/roborock_clean_history/brand"
+    "custom_components/roborock_dashboard/brand"
 )
 BACKGROUND = (3, 169, 244, 255)
 FOREGROUND = (255, 255, 255, 255)

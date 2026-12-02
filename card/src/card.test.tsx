@@ -1,5 +1,5 @@
 import { render } from 'preact';
-import manifest from '../../custom_components/roborock_clean_history/manifest.json' with { type: 'json' };
+import manifest from '../../custom_components/roborock_dashboard/manifest.json' with { type: 'json' };
 import { CardView } from './card';
 
 describe('card', () => {

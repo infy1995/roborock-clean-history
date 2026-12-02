@@ -9,12 +9,12 @@ import pytest
 
 ROOT = Path(__file__).parents[1]
 SCRIPT = ROOT / "scripts" / "bump_version.py"
-MANIFEST = Path("custom_components") / "roborock_clean_history" / "manifest.json"
+MANIFEST = Path("custom_components") / "roborock_dashboard" / "manifest.json"
 TODAY = date(2026, 12, 10)
 
 MANIFEST_TEXT = """{
-  "domain": "roborock_clean_history",
-  "name": "Roborock Clean History",
+  "domain": "roborock_dashboard",
+  "name": "Roborock Dashboard",
   "dependencies": ["roborock", "http"],
   "version": "0.1.0"
 }

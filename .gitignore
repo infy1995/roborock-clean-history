@@ -40,7 +40,7 @@ desktop.ini
 .superpowers/
 
 # Built card bundle (CI builds it, releases ship it)
-custom_components/roborock_clean_history/frontend/
+custom_components/roborock_dashboard/frontend/
 
 # Development Home Assistant: only the minimal configuration is tracked
 dev/config/*

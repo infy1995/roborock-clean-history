@@ -10,7 +10,7 @@ import version_changed
 
 ROOT = Path(__file__).parents[1]
 SCRIPT = ROOT / "scripts" / "version_changed.py"
-MANIFEST = "custom_components/roborock_clean_history/manifest.json"
+MANIFEST = "custom_components/roborock_dashboard/manifest.json"
 ZERO = "0" * 40
 
 

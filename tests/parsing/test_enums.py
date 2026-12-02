@@ -1,4 +1,4 @@
-from custom_components.roborock_clean_history.parsing.enums import (
+from custom_components.roborock_dashboard.parsing.enums import (
     CleanTimelineChangeSource,
     CleanTimelineEventType,
     CleanTimelineField,

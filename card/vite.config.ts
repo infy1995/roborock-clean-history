@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 // The manifest is the single source of truth for the version.
-import manifest from '../custom_components/roborock_clean_history/manifest.json' with { type: 'json' };
+import manifest from '../custom_components/roborock_dashboard/manifest.json' with { type: 'json' };
 
 export default defineConfig(({ command }) => ({
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
@@ -11,7 +11,7 @@ export default defineConfig(({ command }) => ({
   build: {
     // The integration serves the bundle built into this folder (git-ignored;
     // CI and the release workflow build it).
-    outDir: '../custom_components/roborock_clean_history/frontend',
+    outDir: '../custom_components/roborock_dashboard/frontend',
     emptyOutDir: false,
     lib: {
       entry: 'src/main.tsx',

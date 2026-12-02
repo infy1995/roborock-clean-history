@@ -1,6 +1,6 @@
-"""Constants for Roborock Clean History."""
+"""Constants for Roborock Dashboard."""
 
-DOMAIN = "roborock_clean_history"
+DOMAIN = "roborock_dashboard"
 ROBOROCK_DOMAIN = "roborock"
 
 STORAGE_VERSION = 1

@@ -19,7 +19,7 @@ import json
 import subprocess
 import sys
 
-MANIFEST = "custom_components/roborock_clean_history/manifest.json"
+MANIFEST = "custom_components/roborock_dashboard/manifest.json"
 
 
 def manifest_version(text: str | None) -> str | None:

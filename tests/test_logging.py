@@ -9,14 +9,14 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-import custom_components.roborock_clean_history.card as card_module
-from custom_components.roborock_clean_history.card import async_register_card
-from custom_components.roborock_clean_history.const import CARD_URL, DOMAIN
-from custom_components.roborock_clean_history.manager import short_id
+import custom_components.roborock_dashboard.card as card_module
+from custom_components.roborock_dashboard.card import async_register_card
+from custom_components.roborock_dashboard.const import CARD_URL, DOMAIN
+from custom_components.roborock_dashboard.manager import short_id
 
 from .test_setup import _announce, _coordinator, _setup_ours
 
-PACKAGE = "custom_components.roborock_clean_history"
+PACKAGE = "custom_components.roborock_dashboard"
 
 
 @pytest.fixture(autouse=True)
@@ -176,7 +176,7 @@ async def test_config_flow_logs(
         DOMAIN, context={"source": "user"}
     )
     await hass.config_entries.flow.async_configure(result["flow_id"], user_input={})
-    assert _debug(caplog, "Creating the Roborock Clean History entry")
+    assert _debug(caplog, "Creating the Roborock Dashboard entry")
 
 
 async def test_secrets_are_never_logged(

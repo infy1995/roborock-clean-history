@@ -4,13 +4,13 @@ from pathlib import Path
 import pytest
 from roborock import RoborockStateCode
 
-import custom_components.roborock_clean_history.parsing as parsing_pkg
-from custom_components.roborock_clean_history.parsing.converter import (
+import custom_components.roborock_dashboard.parsing as parsing_pkg
+from custom_components.roborock_dashboard.parsing.converter import (
     CleanTimelineParseError,
     parse_event,
     parse_timeline_page,
 )
-from custom_components.roborock_clean_history.parsing.enums import (
+from custom_components.roborock_dashboard.parsing.enums import (
     CleanTimelineChangeSource,
     CleanTimelineEventType,
 )
