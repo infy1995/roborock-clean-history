@@ -112,8 +112,11 @@ jobs:
           if-no-files-found: error
 
   release:
-    # The only job with a write token. It runs no project code: it downloads
-    # the files built above and creates the release (and with it the tag).
+    # The only job with a write token. It runs no third-party code and installs
+    # nothing: it checks out ONE trusted file (the stdlib-only
+    # scripts/release_notes.py, at the released commit, run by the runner's
+    # system python3), downloads the files built above and creates the release
+    # (and with it the tag).
     needs: build
     # Only the repository owner can publish, whoever triggered the run.
     if: >-
@@ -123,19 +126,38 @@ jobs:
     permissions:
       contents: write
     steps:
-      # The body is the curated CHANGELOG section (--notes-file) followed by
-      # GitHub's generated "What's Changed" list of merged pull requests since
-      # the previous release, new contributors and the full changelog link
-      # (--generate-notes).
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/release_notes.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+          fetch-depth: 1
       - uses: actions/download-artifact@v8
         with:
           name: release-files
+      # The body is the curated CHANGELOG section, then GitHub's generated list
+      # of the pull requests merged since the previous release (and new
+      # contributors) inside a collapsed <details> block, then the full
+      # changelog link. The generated notes must start after the previous
+      # release, so its tag is passed explicitly (none for the first release).
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
-        run: >
-          gh release create "v$VERSION" roborock_dashboard.zip
-          --target "$GITHUB_SHA" --title "v$VERSION"
-          --notes-file release-notes.md --generate-notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Newest published release other than this one (empty for the first
+          # release). A failing lookup fails the step before anything is created.
+          previous=$(gh release list --exclude-drafts --exclude-pre-releases --limit 2 --json tagName | python3 scripts/release_notes.py previous "v$VERSION")
+          args=(-f tag_name="v$VERSION" -f target_commitish="$GITHUB_SHA")
+          if [ -n "$previous" ]; then
+            args+=(-f previous_tag_name="$previous")
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body > generated-notes.md
+          python3 scripts/release_notes.py compose release-notes.md generated-notes.md > release-body.md
+          gh release create "v$VERSION" roborock_dashboard.zip \
+            --target "$GITHUB_SHA" --title "v$VERSION" \
+            --notes-file release-body.md

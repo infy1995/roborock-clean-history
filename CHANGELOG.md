@@ -9,6 +9,11 @@ changes bump the minor version.
 
 ## [Unreleased]
 
+### Changed
+
+- Release notes show the merged pull requests in a collapsed "What's Changed"
+  block; the full changelog link stays visible below it.
+
 ## [0.2.0] - 2026-12-02
 
 ### Changed

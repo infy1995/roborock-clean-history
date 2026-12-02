@@ -21,11 +21,45 @@ def _create_step() -> str:
     return step
 
 
-def test_release_notes_are_curated_section_plus_generated_list() -> None:
-    """The curated notes file stays on top; GitHub appends its generated list."""
+def test_release_notes_are_curated_section_plus_collapsed_generated_list() -> None:
+    """The generated notes come from the API, are composed and passed as a file."""
     step = _create_step()
-    assert "--notes-file release-notes.md" in step
-    assert "--generate-notes" in step
+    assert "releases/generate-notes" in step
+    assert "shell: bash" in step
+    assert "set -euo pipefail" in step
+    assert "|| true" not in step
+    assert (
+        "gh release list --exclude-drafts --exclude-pre-releases --limit 2"
+        ' --json tagName | python3 scripts/release_notes.py previous "v$VERSION"'
+    ) in step
+    assert 'previous_tag_name="$previous"' in step
+    assert (
+        "python3 scripts/release_notes.py compose release-notes.md"
+        " generated-notes.md > release-body.md"
+    ) in step
+    assert "--notes-file release-body.md" in step
+    assert "--generate-notes" not in step
+
+
+def test_release_job_checks_out_only_the_script_at_the_released_commit() -> None:
+    """The script comes from the reviewed commit, not from the build artifact."""
+    upload = WORKFLOW.split("- name: Upload the release files", 1)[1].split(
+        "\n  release:\n", 1
+    )[0]
+    assert "release_notes.py" not in upload
+    release = _release_job()
+    checkout = release.split("- uses: actions/checkout@", 1)[1].split("- ", 1)[0]
+    for option in (
+        "ref: ${{ github.sha }}",
+        "sparse-checkout: scripts/release_notes.py",
+        "sparse-checkout-cone-mode: false",
+        "persist-credentials: false",
+        "fetch-depth: 1",
+    ):
+        assert option in checkout
+    assert release.index("actions/checkout") < release.index("download-artifact")
+    assert "pip install" not in release
+    assert "setup-python" not in release
 
 
 def test_only_the_release_job_can_write() -> None:
