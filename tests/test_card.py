@@ -99,7 +99,7 @@ async def test_static_path_serves_bundle(
     hass: HomeAssistant, hass_client, tmp_path: Path
 ) -> None:
     stub = tmp_path / "card.js"
-    stub.write_text("// stub roborock-clean-history-card bundle")
+    stub.write_text("// stub roborock-dashboard-card bundle")
     with patch("custom_components.roborock_dashboard.card.BUNDLE_PATH", stub):
         assert await async_setup_component(hass, DOMAIN, {})
     client = await hass_client()

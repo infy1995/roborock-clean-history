@@ -147,7 +147,7 @@ async def test_card_registration_is_logged(
         await lovelace_storage.async_update_item(item["id"], {"url": f"{CARD_URL}?v=0"})
         await async_register_card(hass)
         assert _debug(caplog, "Updating the card resource")
-    assert _debug(caplog, "Serving the card bundle roborock-clean-history-card.js at")
+    assert _debug(caplog, "Serving the card bundle roborock-dashboard-card.js at")
     assert "/frontend/" not in caplog.text
 
 

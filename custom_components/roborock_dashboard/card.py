@@ -16,7 +16,7 @@ from .const import CARD_URL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
-BUNDLE_PATH = Path(__file__).parent / "frontend" / "roborock-clean-history-card.js"
+BUNDLE_PATH = Path(__file__).parent / "frontend" / "roborock-dashboard-card.js"
 
 
 async def async_register_card(hass: HomeAssistant) -> None:

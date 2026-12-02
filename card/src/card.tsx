@@ -1,7 +1,7 @@
 import { render } from 'preact';
 
-export const CARD_TYPE = 'roborock-clean-history-card';
-export const CARD_TITLE = 'Roborock Clean History';
+export const CARD_TYPE = 'roborock-dashboard-card';
+export const CARD_TITLE = 'Roborock Dashboard';
 
 export function CardView({ version }: { version: string }) {
   return (
@@ -15,7 +15,7 @@ export function CardView({ version }: { version: string }) {
 }
 
 /** Custom element wrapper that Home Assistant's dashboard instantiates. */
-export class RoborockCleanHistoryCard extends HTMLElement {
+export class RoborockDashboardCard extends HTMLElement {
   private config: unknown;
   private _hass: unknown;
 

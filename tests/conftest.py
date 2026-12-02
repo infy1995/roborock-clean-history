@@ -96,7 +96,7 @@ def card_bundle(
     """
     from custom_components.roborock_dashboard import card
 
-    stub = tmp_path_factory.mktemp("frontend") / "roborock-clean-history-card.js"
+    stub = tmp_path_factory.mktemp("frontend") / "roborock-dashboard-card.js"
     stub.write_text("// stub card bundle")
     monkeypatch.setattr(card, "BUNDLE_PATH", stub)
     return stub

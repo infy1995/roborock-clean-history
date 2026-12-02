@@ -15,8 +15,8 @@ export default defineConfig(({ command }) => ({
     emptyOutDir: false,
     lib: {
       entry: 'src/main.tsx',
-      name: 'RoborockCleanHistoryCard',
-      fileName: () => 'roborock-clean-history-card.js',
+      name: 'RoborockDashboardCard',
+      fileName: () => 'roborock-dashboard-card.js',
       formats: ['es'],
     },
     rolldownOptions: {
