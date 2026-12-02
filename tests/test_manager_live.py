@@ -695,3 +695,35 @@ async def test_failing_listener_does_not_break_the_refresh(
     assert len(calls) == 1
     assert "A live clean listener failed" in caplog.text
     await manager.async_stop()
+
+
+async def test_request_in_flight_across_a_new_clean_is_dropped(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    other = BASE + 900
+    manager, status, source = make_live_manager(
+        hass, [make_timeline(5), make_timeline(2, other)]
+    )
+    calls = record(manager)
+    await manager.async_start()
+    status.update(**ACTIVE)
+    await settle(hass)
+    source.gate = asyncio.Event()
+    status.update(**IDLE)  # the final request of the first clean is held open
+    await asyncio.sleep(0)
+    assert len(source.calls) == 2
+
+    clock.now += 15
+    status.update(**ACTIVE)  # a new clean starts meanwhile
+    await asyncio.sleep(0)
+    assert source.cancelled  # the old request is abandoned...
+    assert source.calls[2] is None  # ...and the new clean asks from scratch
+    assert manager.live.timeline.events == []
+
+    before = len(calls)
+    source.gate.set()
+    await settle(hass)
+    assert manager.live.timeline.begin == other
+    assert len(manager.live.timeline.events) == 2
+    assert [len(events) for _, events in calls[before:]] == [2]
+    await manager.async_stop()

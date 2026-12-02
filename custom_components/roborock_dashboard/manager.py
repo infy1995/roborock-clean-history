@@ -189,7 +189,10 @@ class VacuumManager:
             was_active, active = self._was_active, fields["active"]
             self._was_active = active
             if active and not was_active:
-                # A new clean must not inherit the previous clean's events.
+                # A new clean must not inherit the previous clean's events, so
+                # abandon a request that would still deliver them.
+                self._cancel_refresh()
+                self._final_pending = False
                 self.live = replace(
                     self.live,
                     timeline=CleanTimeline(None, []),
@@ -250,6 +253,12 @@ class VacuumManager:
             task.add_done_callback(self._refresh_done)
         return task
 
+    def _cancel_refresh(self) -> None:
+        """Abandon the request in flight; its result is never stored."""
+        task, self._task = self._task, None
+        if task is not None:
+            task.cancel()
+
     def _refresh_done(self, task: asyncio.Task[None]) -> None:
         if self._task is task:
             self._task = None
@@ -304,9 +313,9 @@ class VacuumManager:
         unsubscribe, self._unsubscribe_status = self._unsubscribe_status, None
         if unsubscribe is not None:
             unsubscribe()
-        task, self._task = self._task, None
+        task = self._task
+        self._cancel_refresh()
         if task is not None:
-            task.cancel()
             await asyncio.wait({task})
         _LOGGER.debug("Manager for %s stopped", short_id(self.duid))
 
