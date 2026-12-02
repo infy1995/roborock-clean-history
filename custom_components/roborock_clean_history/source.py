@@ -66,13 +66,20 @@ class RawCommandSource:
             if response == {}:
                 break
             page = parse_timeline_page(response)
-            if page.begin != begin or page.need_clear or (page.offset == 0 and events):
-                events = list(page.events)
-            else:
-                events.extend(page.events)
+            if events and (
+                page.begin != begin or page.need_clear or page.offset != len(events)
+            ):
+                # The stored clean is stale or out of step. Drop it; a tail page
+                # cannot replace it, so ask again from the start.
+                events = []
+                begin = None
+                changed = True
+                if page.offset > 0:
+                    continue
             begin = page.begin
+            events.extend(page.events)
             changed = True
-            if not page.more:
+            if not page.more or not page.events:
                 break
         else:
             _LOGGER.debug("Live timeline paging stopped at %s pages", MAX_PAGES)

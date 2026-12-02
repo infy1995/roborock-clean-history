@@ -1,4 +1,5 @@
 import json
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -101,23 +102,102 @@ async def test_incremental_fetch_appends() -> None:
     assert timeline.events[:10] == current.events
 
 
-async def test_new_begin_replaces() -> None:
+async def test_new_begin_with_offset_zero_replaces_directly() -> None:
     new_begin = BASE + 5000
-    timeline = await make_source([page(10, 2, begin=new_begin)]).live_timeline(
-        stored(10)
+    api, send = make_api(
+        [page(0, 2, begin=new_begin)], is_clean_time_line_supported=True
     )
+    timeline = await RawCommandSource(api).live_timeline(stored(10))
+    assert send.await_count == 1
     assert timeline.begin == new_begin
     assert len(timeline.events) == 2
 
 
+async def test_new_begin_with_tail_page_requests_from_zero() -> None:
+    new_begin = BASE + 5000
+    api, send = make_api(
+        [page(10, 2, begin=new_begin), page(0, 12, begin=new_begin)],
+        is_clean_time_line_supported=True,
+    )
+    timeline = await RawCommandSource(api).live_timeline(stored(10))
+    assert [call.args[1]["from"] for call in send.await_args_list] == [10, 0]
+    assert timeline.begin == new_begin
+    assert len(timeline.events) == 12
+    assert timeline.events[0].time == new_begin
+
+
 async def test_need_clear_replaces() -> None:
-    timeline = await make_source([page(10, 2, need_clear=1)]).live_timeline(stored(10))
+    timeline = await make_source([page(0, 2, need_clear=1)]).live_timeline(stored(10))
     assert len(timeline.events) == 2
+
+
+async def test_need_clear_with_tail_page_requests_from_zero() -> None:
+    api, send = make_api(
+        [page(10, 2, need_clear=1), page(0, 12)], is_clean_time_line_supported=True
+    )
+    timeline = await RawCommandSource(api).live_timeline(stored(10))
+    assert [call.args[1]["from"] for call in send.await_args_list] == [10, 0]
+    assert len(timeline.events) == 12
 
 
 async def test_offset_zero_with_stored_events_replaces() -> None:
     timeline = await make_source([page(0, 4)]).live_timeline(stored(10))
     assert len(timeline.events) == 4
+
+
+@pytest.mark.parametrize("offset", [5, 12])
+async def test_offset_mismatch_requests_from_zero(offset: int) -> None:
+    api, send = make_api(
+        [page(offset, 2), page(0, 12)], is_clean_time_line_supported=True
+    )
+    timeline = await RawCommandSource(api).live_timeline(stored(10))
+    assert [call.args[1]["from"] for call in send.await_args_list] == [10, 0]
+    assert len(timeline.events) == 12
+
+
+async def test_restart_answered_with_nothing_yields_an_empty_timeline() -> None:
+    new_begin = BASE + 5000
+    api, send = make_api(
+        [page(10, 2, begin=new_begin), {}], is_clean_time_line_supported=True
+    )
+    timeline = await RawCommandSource(api).live_timeline(stored(10))
+    assert send.await_count == 2
+    assert timeline == CleanTimeline(begin=None, events=[])
+
+
+async def test_restart_still_respects_the_page_cap() -> None:
+    api, send = make_api(
+        [page(10, 1, need_clear=1)] + [page(i, 1, more=1) for i in range(25)],
+        is_clean_time_line_supported=True,
+    )
+    timeline = await RawCommandSource(api).live_timeline(stored(10))
+    assert send.await_count == 20
+    assert len(timeline.events) == 19
+
+
+async def test_empty_page_with_more_stops_immediately() -> None:
+    api, send = make_api([page(0, 0, more=1)], is_clean_time_line_supported=True)
+    timeline = await RawCommandSource(api).live_timeline(None)
+    assert send.await_count == 1
+    assert timeline.events == []
+
+
+async def test_cap_is_logged_only_when_reached(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    api, _ = make_api(
+        [page(i, 1, more=1) for i in range(20)], is_clean_time_line_supported=True
+    )
+    await RawCommandSource(api).live_timeline(None)
+    assert "paging stopped" in caplog.text
+    caplog.clear()
+    api, _ = make_api(
+        [page(i, 1, more=1) for i in range(19)] + [page(19, 1)],
+        is_clean_time_line_supported=True,
+    )
+    await RawCommandSource(api).live_timeline(None)
+    assert "paging stopped" not in caplog.text
 
 
 async def test_paging_follows_more_until_done() -> None:

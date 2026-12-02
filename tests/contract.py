@@ -30,15 +30,18 @@ async def assert_live_timeline_contract(
     assert len(timeline.events) == 15
     assert timeline.events[10].time == BASE + 10
 
-    # A new clean (different begin), need_clear and a restart at offset 0 replace.
+    # A new clean (different begin), need_clear and a restart at offset 0 replace;
+    # when the answer is only a tail, the source starts over from the beginning.
     new_begin = BASE + 5000
-    timeline = await make_source([page(10, 2, begin=new_begin)]).live_timeline(
-        stored(10)
-    )
+    timeline = await make_source(
+        [page(10, 2, begin=new_begin), page(0, 12, begin=new_begin)]
+    ).live_timeline(stored(10))
     assert timeline.begin == new_begin
-    assert len(timeline.events) == 2
-    timeline = await make_source([page(10, 2, need_clear=1)]).live_timeline(stored(10))
-    assert len(timeline.events) == 2
+    assert len(timeline.events) == 12
+    timeline = await make_source(
+        [page(10, 2, need_clear=1), page(0, 12)]
+    ).live_timeline(stored(10))
+    assert len(timeline.events) == 12
     timeline = await make_source([page(0, 4)]).live_timeline(stored(10))
     assert len(timeline.events) == 4
 
