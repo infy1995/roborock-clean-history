@@ -22,10 +22,9 @@ def test_readme_logo_files_exist() -> None:
 
 
 def test_readme_my_home_assistant_links() -> None:
-    """The install button points at this repository; there is no setup button."""
+    """Both install buttons point at this repository; there is no setup button."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert (
-        "https://my.home-assistant.io/redirect/hacs_repository/"
-        "?owner=infy1995&repository=roborock-dashboard&category=integration"
-    ) in readme
+    query = "?owner=infy1995&repository=roborock-dashboard&category=integration"
+    for redirect in ("hacs_repository", "marketplace_repository"):
+        assert f"https://my.home-assistant.io/redirect/{redirect}/{query})" in readme
     assert "config_flow_start" not in readme
