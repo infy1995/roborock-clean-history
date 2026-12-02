@@ -1,10 +1,16 @@
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock, Mock
 
 import homeassistant.components.roborock  # noqa: F401  (starts the rate-limiter thread early)
 import pytest
+from homeassistant.components.lovelace import LovelaceData
+from homeassistant.components.lovelace.const import LOVELACE_DATA
+from homeassistant.components.lovelace.resources import ResourceStorageCollection
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
@@ -13,7 +19,7 @@ def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
     """Allow Home Assistant to load the integration under test."""
 
 
-DEPENDENCIES = ("roborock", "http", "frontend", "lovelace", "websocket_api")
+DEPENDENCIES = ("roborock", "frontend", "lovelace", "websocket_api")
 
 
 @pytest.fixture(autouse=True)
@@ -22,7 +28,7 @@ def mock_dependencies(hass: HomeAssistant) -> None:
 
     The real components need packages the test plugin lacks (for example
     ``hass_frontend``) or a real Roborock account, so tests treat them as loaded.
-    Tests that need a real component can set it up themselves.
+    ``http`` is not mocked: ``real_http`` below sets up the real component.
     """
     hass.config.components.update(DEPENDENCIES)
 
@@ -38,3 +44,33 @@ def make_roborock_entry(hass: HomeAssistant):
         return entry
 
     return _make
+
+
+@pytest.fixture(autouse=True)
+async def real_http(hass: HomeAssistant) -> None:
+    """Set up the real ``http`` component.
+
+    The integration registers its card bundle as a static path, so ``hass.http``
+    must exist.
+    """
+    assert await async_setup_component(hass, "http", {})
+
+
+@pytest.fixture(autouse=True)
+def lovelace_storage(hass: HomeAssistant, real_http: None) -> ResourceStorageCollection:
+    """Provide Lovelace data with a real storage-mode resource collection.
+
+    Loading the real ``lovelace`` component needs ``hass_frontend``, which the test
+    plugin lacks, so only its data object is created. The dashboard config the
+    collection would import resources from is replaced by one that has none.
+    """
+    ll_config = Mock()
+    ll_config.async_load = AsyncMock(side_effect=HomeAssistantError("no config"))
+    resources = ResourceStorageCollection(hass, ll_config)
+    hass.data[LOVELACE_DATA] = LovelaceData(
+        resource_mode="storage",
+        dashboards={},
+        resources=resources,
+        yaml_dashboards={},
+    )
+    return resources

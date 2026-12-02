@@ -7,6 +7,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers.typing import ConfigType
 
+from .card import async_register_card
 from .const import ROBOROCK_DOMAIN
 from .manager import CleanHistoryManager
 
@@ -14,7 +15,8 @@ type CleanHistoryConfigEntry = ConfigEntry[list[CleanHistoryManager]]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Set up the integration (stage 1: nothing to register yet)."""
+    """Serve the dashboard card once per Home Assistant start."""
+    await async_register_card(hass)
     return True
 
 
