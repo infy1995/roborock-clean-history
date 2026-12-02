@@ -41,14 +41,23 @@ def test_release_notes_are_curated_section_plus_collapsed_generated_list() -> No
     assert "--generate-notes" not in step
 
 
-def test_release_job_gets_the_script_from_the_artifact() -> None:
-    """The write job runs no checkout; the build job ships the script to it."""
+def test_release_job_checks_out_only_the_script_at_the_released_commit() -> None:
+    """The script comes from the reviewed commit, not from the build artifact."""
     upload = WORKFLOW.split("- name: Upload the release files", 1)[1].split(
         "\n  release:\n", 1
     )[0]
-    assert "scripts/release_notes.py" in upload
+    assert "release_notes.py" not in upload
     release = _release_job()
-    assert "actions/checkout" not in release
+    checkout = release.split("- uses: actions/checkout@", 1)[1].split("- ", 1)[0]
+    for option in (
+        "ref: ${{ github.sha }}",
+        "sparse-checkout: scripts/release_notes.py",
+        "sparse-checkout-cone-mode: false",
+        "persist-credentials: false",
+        "fetch-depth: 1",
+    ):
+        assert option in checkout
+    assert release.index("actions/checkout") < release.index("download-artifact")
     assert "pip install" not in release
     assert "setup-python" not in release
 

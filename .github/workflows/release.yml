@@ -109,14 +109,14 @@ jobs:
           path: |
             roborock_dashboard.zip
             release-notes.md
-            scripts/release_notes.py
           if-no-files-found: error
 
   release:
-    # The only job with a write token. It checks out nothing and installs
-    # nothing: it downloads the files built above (including the stdlib-only
-    # scripts/release_notes.py, run by the runner's system python3) and creates
-    # the release (and with it the tag).
+    # The only job with a write token. It runs no third-party code and installs
+    # nothing: it checks out ONE trusted file (the stdlib-only
+    # scripts/release_notes.py, at the released commit, run by the runner's
+    # system python3), downloads the files built above and creates the release
+    # (and with it the tag).
     needs: build
     # Only the repository owner can publish, whoever triggered the run.
     if: >-
@@ -126,6 +126,13 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/release_notes.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+          fetch-depth: 1
       - uses: actions/download-artifact@v8
         with:
           name: release-files
