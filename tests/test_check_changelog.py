@@ -53,8 +53,13 @@ def test_a_changed_changelog_passes_any_title(title):
         "chore(release)!: 0.3.1",
     ],
 )
-def test_release_titles_are_exempt(title):
-    assert check_changelog.check(title, [], ["manifest.json"]) is None
+def test_release_titles_get_no_title_based_exemption(title):
+    assert check_changelog.check(title, [], ["manifest.json"]) is not None
+
+
+def test_the_release_bump_passes_because_it_changes_the_changelog():
+    files = ["manifest.json", "CHANGELOG.md"]
+    assert check_changelog.check("chore(release): 0.3.1", [], files) is None
 
 
 def test_the_no_changelog_label_exempts():
@@ -147,3 +152,28 @@ def test_script_entry_point(tmp_path, monkeypatch, capsys):
         runpy.run_path(str(SCRIPT), run_name="__main__")
     assert exit_info.value.code == 1
     assert "CHANGELOG.md" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "label", ["No-Changelog", "NO-CHANGELOG", "  no-changelog  ", "\tNo-changelog\n"]
+)
+def test_the_label_match_ignores_case_and_surrounding_whitespace(label):
+    assert check_changelog.check("fix: x", [label], []) is None
+
+
+@pytest.mark.parametrize("label", ["no changelog", "no-changelogs", "changelog"])
+def test_similar_labels_do_not_exempt(label):
+    assert check_changelog.check("fix: x", [label], []) is not None
+
+
+def test_the_failure_is_also_an_error_annotation_without_the_title(
+    tmp_path, monkeypatch, capsys
+):
+    title = "fix: %0A::error::injected\n::warning::x"
+    monkeypatch.setenv("PR_TITLE", title)
+    assert check_changelog.main(_inputs(tmp_path, [], ["a"])) == 1
+    err = capsys.readouterr().err
+    annotation = [line for line in err.splitlines() if line.startswith("::")]
+    assert annotation == [f"::error title=Changelog::{check_changelog.ANNOTATION}"]
+    assert "injected" not in annotation[0]
+    assert "\n::warning" not in err

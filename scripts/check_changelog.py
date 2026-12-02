@@ -9,9 +9,9 @@ never interpolated into a shell command.
 
 Every pull request must change `CHANGELOG.md` at the repository root, whatever
 its Conventional Commit type. Exempt are: a pull request with the
-`no-changelog` label, a title starting with `chore(release)` (the version bump
-rewrites the changelog itself) and a pull request opened by a bot account (a
-login ending in `[bot]`, such as dependabot[bot]).
+`no-changelog` label (matched case-insensitively) and a pull request opened by a
+bot account (a login ending in `[bot]`, such as dependabot[bot]). There is no
+title-based exemption: the release bump changes the changelog anyway.
 
 Exit code 1 (with a message on stderr) when the changelog is required and
 missing, 2 on wrong arguments.
@@ -25,7 +25,11 @@ from pathlib import Path
 
 CHANGELOG = "CHANGELOG.md"
 EXEMPT_LABEL = "no-changelog"
-RELEASE_PREFIX = "chore(release)"
+# Static on purpose: the title never goes into a workflow command.
+ANNOTATION = (
+    "Every pull request needs an entry under `## [Unreleased]` in CHANGELOG.md, "
+    "or the no-changelog label."
+)
 
 
 def check(
@@ -33,8 +37,7 @@ def check(
 ) -> str | None:
     """Return the error message when the changelog is missing, else None."""
     if (
-        title.strip().startswith(RELEASE_PREFIX)
-        or EXEMPT_LABEL in labels
+        EXEMPT_LABEL in {label.strip().lower() for label in labels}
         or author.endswith("[bot]")
         or CHANGELOG in files
     ):
@@ -68,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     if error is not None:
         print(error, file=sys.stderr)
+        print(f"::error title=Changelog::{ANNOTATION}", file=sys.stderr)
         return 1
     return 0
 
