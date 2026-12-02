@@ -3,12 +3,14 @@ from unittest.mock import AsyncMock, Mock, patch
 from homeassistant.components.roborock.coordinator import (
     RoborockB01Q7UpdateCoordinator,
     RoborockB01Q10UpdateCoordinator,
+    RoborockCoordinators,
     RoborockDataUpdateCoordinator,
     RoborockDataUpdateCoordinatorA01,
 )
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.roborock_clean_history.const import DOMAIN
@@ -202,3 +204,207 @@ async def test_unchanged_options_do_not_reload(
         hass.config_entries.async_update_entry(entry, options=dict(entry.options))
         await hass.async_block_till_done()
     reload_mock.assert_not_awaited()
+
+
+def _announce(hass: HomeAssistant, core_entry: MockConfigEntry, coordinator) -> None:
+    """Add a coordinator to a core entry the way core does after its setup."""
+    core_entry.runtime_data.add(coordinator)
+    async_dispatcher_send(
+        hass, f"roborock_coordinator_added_{core_entry.entry_id}", coordinator
+    )
+
+
+async def test_loaded_core_entry_without_vacuums_is_not_a_reason_to_retry(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    make_roborock_entry([])
+    entry = await _setup_ours(hass)
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.runtime_data == []
+
+
+async def test_vacuum_added_by_core_after_setup_is_attached(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry([])
+    entry = await _setup_ours(hass)
+
+    _announce(hass, core_entry, _coordinator("a"))
+    await hass.async_block_till_done()
+
+    assert [m.duid for m in entry.runtime_data] == ["a"]
+    assert [m.duid for m in async_get_managers(hass)] == ["a"]
+
+
+async def test_second_vacuum_added_later_is_attached_too(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry([_coordinator("a")])
+    entry = await _setup_ours(hass)
+
+    _announce(hass, core_entry, _coordinator("b"))
+    await hass.async_block_till_done()
+
+    assert [m.duid for m in entry.runtime_data] == ["a", "b"]
+
+
+async def test_attached_managers_are_started(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry([])
+    await _setup_ours(hass)
+    with patch.object(CleanHistoryManager, "async_start", AsyncMock()) as start_mock:
+        _announce(hass, core_entry, _coordinator("a"))
+        await hass.async_block_till_done()
+    start_mock.assert_awaited_once_with()
+
+
+async def test_late_coordinators_that_are_not_v1_are_ignored(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry([])
+    entry = await _setup_ours(hass)
+
+    for duid, kind in (
+        ("wet_dry", RoborockDataUpdateCoordinatorA01),
+        ("q7", RoborockB01Q7UpdateCoordinator),
+        ("q10", RoborockB01Q10UpdateCoordinator),
+    ):
+        _announce(hass, core_entry, _coordinator(duid, kind=kind))
+    await hass.async_block_till_done()
+
+    assert entry.runtime_data == []
+
+
+async def test_announcing_the_same_vacuum_twice_attaches_it_once(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    vacuum = _coordinator("a")
+    core_entry = make_roborock_entry([vacuum])
+    entry = await _setup_ours(hass)
+
+    _announce(hass, core_entry, vacuum)
+    await hass.async_block_till_done()
+
+    assert [m.duid for m in entry.runtime_data] == ["a"]
+
+
+async def test_vacuum_of_a_core_entry_that_loads_after_ours_is_attached(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    make_roborock_entry([_coordinator("a")])
+    retrying = make_roborock_entry([], state=ConfigEntryState.SETUP_RETRY)
+    entry = await _setup_ours(hass)
+    assert [m.duid for m in entry.runtime_data] == ["a"]
+
+    # The second core entry finally loads and its device setup finishes.
+    retrying.mock_state(hass, ConfigEntryState.LOADED)
+    _announce(hass, retrying, _coordinator("b"))
+    await hass.async_block_till_done()
+
+    assert [m.duid for m in entry.runtime_data] == ["a", "b"]
+
+
+async def test_vacuum_of_a_core_entry_added_after_ours_is_attached(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    make_roborock_entry([_coordinator("a")])
+    entry = await _setup_ours(hass)
+
+    # Added through core's API (which announces it), as when a second account
+    # is configured; the entry is still being set up and is not LOADED yet.
+    second = MockConfigEntry(domain="roborock", state=ConfigEntryState.NOT_LOADED)
+    second.runtime_data = RoborockCoordinators()
+    await hass.config_entries.async_add(second)
+    second.mock_state(hass, ConfigEntryState.LOADED)
+    _announce(hass, second, _coordinator("b"))
+    await hass.async_block_till_done()
+
+    assert [m.duid for m in entry.runtime_data] == ["a", "b"]
+
+
+async def test_other_domains_added_later_are_not_watched(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    make_roborock_entry([_coordinator("a")])
+    entry = await _setup_ours(hass)
+    with patch(
+        "custom_components.roborock_clean_history.async_dispatcher_connect"
+    ) as connect_mock:
+        await hass.config_entries.async_add(MockConfigEntry(domain="other"))
+        await hass.async_block_till_done()
+    connect_mock.assert_not_called()
+    assert [m.duid for m in entry.runtime_data] == ["a"]
+
+
+async def test_vacuum_announced_after_our_unload_is_ignored(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry([])
+    entry = await _setup_ours(hass)
+    managers = entry.runtime_data
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+    _announce(hass, core_entry, _coordinator("a"))
+    await hass.async_block_till_done()
+
+    assert managers == []
+
+
+async def test_late_vacuum_makes_core_unload_reload_us(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry([])
+    entry = await _setup_ours(hass)
+    _announce(hass, core_entry, _coordinator("a"))
+    _announce(hass, core_entry, _coordinator("b"))
+    await hass.async_block_till_done()
+
+    with patch.object(
+        hass.config_entries, "async_reload", AsyncMock(return_value=True)
+    ) as reload_mock:
+        await core_entry._async_process_on_unload(hass)
+        await hass.async_block_till_done()
+    reload_mock.assert_awaited_once_with(entry.entry_id)
+
+
+async def test_core_entry_without_vacuums_does_not_reload_us(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry(
+        [_coordinator("wet_dry", kind=RoborockDataUpdateCoordinatorA01)]
+    )
+    entry = await _setup_ours(hass)
+    for _ in range(3):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    with patch.object(
+        hass.config_entries, "async_reload", AsyncMock(return_value=True)
+    ) as reload_mock:
+        await core_entry._async_process_on_unload(hass)
+        await hass.async_block_till_done()
+    reload_mock.assert_not_awaited()
+
+
+async def test_repeated_reloads_attach_a_late_vacuum_only_once(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry([])
+    entry = await _setup_ours(hass)
+    for _ in range(3):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+
+    with patch.object(CleanHistoryManager, "async_start", AsyncMock()) as start_mock:
+        _announce(hass, core_entry, _coordinator("a"))
+        await hass.async_block_till_done()
+    start_mock.assert_awaited_once_with()
+    assert [m.duid for m in entry.runtime_data] == ["a"]
+
+
+async def test_setup_with_only_unloaded_core_entries_is_not_ready(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    make_roborock_entry([], state=ConfigEntryState.SETUP_RETRY)
+    entry = await _setup_ours(hass)
+    assert entry.state is ConfigEntryState.SETUP_RETRY

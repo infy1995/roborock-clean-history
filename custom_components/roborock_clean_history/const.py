@@ -11,3 +11,7 @@ DEFAULT_RETENTION = 100
 DEFAULT_LIVE_INTERVAL = 15
 
 CARD_URL = f"/{DOMAIN}/roborock-clean-history-card.js"
+
+# Core Roborock announces each coordinator it adds on this signal, formatted
+# with the core config entry id.
+SIGNAL_COORDINATOR_ADDED = "roborock_coordinator_added_{}"
