@@ -8,7 +8,8 @@ export default defineConfig(({ command }) => ({
     ...(command === 'build' ? { 'process.env.NODE_ENV': JSON.stringify('production') } : {}),
   },
   build: {
-    // The Home Assistant integration serves the committed bundle from this folder.
+    // The integration serves the bundle built into this folder (git-ignored;
+    // CI and the release workflow build it).
     outDir: '../custom_components/roborock_clean_history/frontend',
     emptyOutDir: false,
     lib: {
