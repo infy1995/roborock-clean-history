@@ -69,15 +69,23 @@ exists it must match. CI runs the check, and the release workflow runs it with
 To release:
 
 1. Bump `manifest.json` and `card/package.json` to the same new version.
-2. Rebuild the bundle with `scripts/wsl_card.sh`.
-3. Move the `## [Unreleased]` entries under a new `## [X.Y.Z] - date` heading.
-4. Commit as `chore(release): X.Y.Z`, tag `vX.Y.Z` and push the tag.
+2. Move the `## [Unreleased]` entries under a new `## [X.Y.Z] - date` heading.
+3. Optionally run `scripts/wsl_test.sh` and `scripts/wsl_card.sh` as a local
+   check; the release workflow builds the bundle itself and it is not committed.
+4. Merge to `main`, commit there as `chore(release): X.Y.Z`, tag `vX.Y.Z` and
+   push the tag.
 
-The tag triggers `.github/workflows/release.yml`. It checks the versions,
-builds the card bundle, zips the contents of the integration folder as
-`roborock_clean_history.zip` and creates the GitHub release with that zip and
-the matching changelog section as notes. HACS installs the zip (`zip_release`
-in `hacs.json`), so the bundle never has to be committed.
+Tags are plain `vX.Y.Z`. Pre-release tags such as `v0.1.0-rc.1` are not
+supported and fail the version check by design (HACS needs a real release, so
+even the first one is a plain `v0.1.0`).
+
+The tag triggers `.github/workflows/release.yml`. It first checks that the
+tagged commit is on `main`, that the versions match the tag, and that ruff and
+the Python tests (100% coverage) pass, so a tag on a red or unmerged commit
+ships nothing. Then it builds the card bundle, zips the contents of the
+integration folder as `roborock_clean_history.zip` and creates the GitHub release
+with that zip and the matching changelog section as notes. HACS installs the zip
+(`zip_release` in `hacs.json`), so the bundle never has to be committed.
 
 Fixes after a release go out as a patch version, with an entry under
 `## [Unreleased]` first.
