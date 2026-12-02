@@ -1,5 +1,5 @@
 import { render } from 'preact';
-import pkg from '../package.json' with { type: 'json' };
+import manifest from '../../custom_components/roborock_clean_history/manifest.json' with { type: 'json' };
 import { CardView } from './card';
 
 describe('card', () => {
@@ -39,7 +39,7 @@ describe('card', () => {
     expect(element.hass).toEqual({ states: {} });
     expect(element.getCardSize()).toBe(3);
     expect(element.textContent).toContain('Roborock Clean History');
-    expect(element.textContent).toContain(pkg.version);
+    expect(element.textContent).toContain(manifest.version);
   });
 
   it('keeps existing customCards entries', async () => {

@@ -1,13 +1,12 @@
 """Check that the release versions of the project agree.
 
-Sources: `version` in the integration's manifest.json, `version` in
-card/package.json, and the newest released heading (`## [X.Y.Z]`) in
-CHANGELOG.md. `## [Unreleased]` is skipped.
+Sources: `version` in the integration's manifest.json (the single source of
+truth; the card build reads it too) and the newest released heading
+(`## [X.Y.Z]`) in CHANGELOG.md. `## [Unreleased]` is skipped.
 
 Rules:
-- manifest and card must always be equal.
 - While the changelog has no released section yet, it is not compared and is
-  left out of the result. Once one exists, it must equal the other two.
+  left out of the result. Once one exists, it must equal the manifest.
 - With `--tag vX.Y.Z` a released changelog section must exist, and every
   version must equal the tag without its leading `v`.
 
@@ -28,14 +27,11 @@ RELEASED_HEADING = re.compile(r"^## \[(\d+\.\d+\.\d+)\]", re.MULTILINE)
 
 
 def collect_versions(root: Path) -> dict[str, str]:
-    """Return the versions found under root, keyed manifest, card, changelog."""
+    """Return the versions found under root, keyed manifest and changelog."""
     versions = {
         "manifest": json.loads((root / MANIFEST).read_text(encoding="utf-8"))[
             "version"
         ],
-        "card": json.loads(
-            (root / "card" / "package.json").read_text(encoding="utf-8")
-        )["version"],
     }
     released = RELEASED_HEADING.search(
         (root / "CHANGELOG.md").read_text(encoding="utf-8")

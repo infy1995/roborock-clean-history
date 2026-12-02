@@ -22,3 +22,5 @@ changes bump the minor version.
 - Automatic releases: bumping `version` in `manifest.json` on `main` publishes
   the matching GitHub release (tests, card build and zip included), no manual
   tagging needed.
+- `scripts/bump_version.py` bumps the version in one place (`manifest.json`)
+  and rolls the changelog; the card reads its version from the manifest.

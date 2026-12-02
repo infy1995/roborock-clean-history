@@ -12,6 +12,10 @@ sync_card() {
   find "$BUILD/card" -mindepth 1 -maxdepth 1 ! -name node_modules -exec rm -rf {} +
   (cd "$REPO/card" && tar --exclude=node_modules --exclude=dist --exclude=coverage -cf - .) \
     | tar -xf - -C "$BUILD/card"
+  # The card build reads its version from the integration manifest.
+  mkdir -p "$BUILD/custom_components/roborock_clean_history"
+  cp "$REPO/custom_components/roborock_clean_history/manifest.json" \
+    "$BUILD/custom_components/roborock_clean_history/manifest.json"
   cd "$BUILD/card"
   if [ -f package-lock.json ]; then
     npm ci --no-audit --no-fund
