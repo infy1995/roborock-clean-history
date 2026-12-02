@@ -114,7 +114,14 @@ coverage), builds the card bundle, zips the contents of the integration folder
 as `roborock_dashboard.zip` and extracts the changelog section as notes. A
 red build ships nothing. A second job, the only one with write access, then
 creates the GitHub release `vX.Y.Z` (and the tag, on the merged commit) with the
-zip and the notes. HACS installs the zip (`zip_release` in `hacs.json`), so the
+zip and the notes. The release body is the curated `CHANGELOG.md` section on
+top, followed by GitHub's generated list (`--generate-notes`): "What's
+Changed" with the title and author of every pull request merged since the
+previous release, "New Contributors" and a "Full Changelog" compare link.
+Pull requests are squash-merged, so each PR title becomes one commit on `main`
+and one line in that list; write PR titles as Conventional Commit lines (for
+example `feat: add the current clean card`) and the description as the commit
+body. HACS installs the zip (`zip_release` in `hacs.json`), so the
 bundle never has to be committed.
 
 GitHub keeps only one pending run per concurrency group, so a newer release run
