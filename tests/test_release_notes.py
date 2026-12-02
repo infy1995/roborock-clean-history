@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import runpy
 import sys
 from pathlib import Path
@@ -70,13 +71,37 @@ def test_main_prints_the_body(
     generated = tmp_path / "generated.md"
     curated.write_text(CURATED, encoding="utf-8")
     generated.write_text(f"## What's Changed\n{LIST}\n\n{FULL}\n", encoding="utf-8")
-    assert release_notes.main([str(curated), str(generated)]) == 0
+    assert release_notes.main(["compose", str(curated), str(generated)]) == 0
     assert capsys.readouterr().out == release_notes.compose(
         CURATED, f"## What's Changed\n{LIST}\n\n{FULL}\n"
     )
 
 
-def test_main_needs_two_files(capsys: pytest.CaptureFixture[str]) -> None:
+TAGS = '[{"tagName": "v0.2.0"}, {"tagName": "v0.1.1"}]'
+
+
+def test_previous_tag_is_the_newest_release() -> None:
+    assert release_notes.previous_tag(TAGS, "v0.3.0") == "v0.2.0"
+
+
+def test_previous_tag_skips_the_release_being_retried() -> None:
+    assert release_notes.previous_tag(TAGS, "v0.2.0") == "v0.1.1"
+
+
+def test_previous_tag_is_empty_for_the_first_release() -> None:
+    assert release_notes.previous_tag("[]", "v0.1.0") == ""
+    assert release_notes.previous_tag('[{"tagName": "v0.1.0"}]', "v0.1.0") == ""
+
+
+def test_main_previous_reads_stdin(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO(TAGS))
+    assert release_notes.main(["previous", "v0.2.0"]) == 0
+    assert capsys.readouterr().out == "v0.1.1\n"
+
+
+def test_main_rejects_other_arguments(capsys: pytest.CaptureFixture[str]) -> None:
     assert release_notes.main(["only-one"]) == 2
     assert "Usage" in capsys.readouterr().err
 

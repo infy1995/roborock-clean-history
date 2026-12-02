@@ -139,14 +139,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
+        shell: bash
         run: |
-          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2> /dev/null || true)
+          set -euo pipefail
+          # Newest published release other than this one (empty for the first
+          # release). A failing lookup fails the step before anything is created.
+          previous=$(gh release list --exclude-drafts --exclude-pre-releases --limit 2 --json tagName | python3 scripts/release_notes.py previous "v$VERSION")
           args=(-f tag_name="v$VERSION" -f target_commitish="$GITHUB_SHA")
           if [ -n "$previous" ]; then
             args+=(-f previous_tag_name="$previous")
           fi
           gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body > generated-notes.md
-          python3 scripts/release_notes.py release-notes.md generated-notes.md > release-body.md
+          python3 scripts/release_notes.py compose release-notes.md generated-notes.md > release-body.md
           gh release create "v$VERSION" roborock_dashboard.zip \
             --target "$GITHUB_SHA" --title "v$VERSION" \
             --notes-file release-body.md

@@ -25,10 +25,17 @@ def test_release_notes_are_curated_section_plus_collapsed_generated_list() -> No
     """The generated notes come from the API, are composed and passed as a file."""
     step = _create_step()
     assert "releases/generate-notes" in step
+    assert "shell: bash" in step
+    assert "set -euo pipefail" in step
+    assert "|| true" not in step
+    assert (
+        "gh release list --exclude-drafts --exclude-pre-releases --limit 2"
+        ' --json tagName | python3 scripts/release_notes.py previous "v$VERSION"'
+    ) in step
     assert 'previous_tag_name="$previous"' in step
     assert (
-        "python3 scripts/release_notes.py release-notes.md generated-notes.md"
-        " > release-body.md"
+        "python3 scripts/release_notes.py compose release-notes.md"
+        " generated-notes.md > release-body.md"
     ) in step
     assert "--notes-file release-body.md" in step
     assert "--generate-notes" not in step
