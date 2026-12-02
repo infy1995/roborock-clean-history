@@ -11,11 +11,13 @@ Set up as in the Development section of the README:
 Home Assistant and its tests are supported on Linux and macOS, so on Windows use
 WSL. `scripts/wsl_test.sh` and `scripts/wsl_card.sh` are the maintainer's WSL
 shortcuts for the same commands; they are not required.
-- A development Home Assistant in Docker: see `dev/README.md`.
+
+A development Home Assistant in Docker is described in `dev/README.md`.
 
 ## Rules
 
-- Coverage stays at 100% (line and branch) for Python, including `scripts/`,
+- Coverage stays at 100% (line and branch) for Python (the package and `scripts/`, except the
+  dev-only icon generator `scripts/make_icon.py`, which is omitted on purpose)
   and for the card.
 - `ruff check` and `ruff format --check` must pass.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/).

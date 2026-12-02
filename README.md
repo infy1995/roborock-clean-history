@@ -8,9 +8,10 @@ sponsored by Roborock.
 
 ## Installation
 
-Not published yet. Once released, add this repository as a custom repository
-in HACS (category: Integration) or in the Marketplace, and install it from
-there. Inclusion in the default HACS catalog is not planned yet.
+Add this repository as a custom repository in HACS (category: Integration,
+repository `https://github.com/infy1995/roborock-clean-history`) or in the
+Marketplace, and install it from there. Inclusion in the default HACS catalog is
+not planned yet.
 
 The Marketplace is the built-in successor of HACS in Home Assistant 2026.11; a
 custom repository works the same way there as in HACS.
@@ -19,7 +20,14 @@ The dashboard card bundle is built by the release workflow and ships in the
 release assets (`roborock_clean_history.zip`); it is not stored in the
 repository.
 
-## What it will do
+## What it does
+
+This is an early release (v0.1.0): a working skeleton. Today it provides the
+config flow, attaches to the coordinators of the core Roborock integration
+(read-only) and serves a placeholder dashboard card. The cleaning history
+itself and the real card arrive in later stages.
+
+The goal:
 
 - Read cleaning history from the vacuums already set up in the core `roborock`
   integration, without sending any commands to the devices.
