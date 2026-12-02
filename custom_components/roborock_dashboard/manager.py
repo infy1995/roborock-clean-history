@@ -253,6 +253,10 @@ class VacuumManager:
     def _refresh_done(self, task: asyncio.Task[None]) -> None:
         if self._task is task:
             self._task = None
+        if self._final_pending and not self._stopped:
+            # The clean ended while this request was running: take the closing
+            # events now, as no status update may follow for hours.
+            self._schedule()
 
     async def _refresh(self) -> None:
         """Fetch the live timeline and publish it; failures keep the old state."""

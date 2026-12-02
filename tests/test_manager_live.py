@@ -405,7 +405,7 @@ async def test_final_refresh_after_activity_ends(
     await manager.async_stop()
 
 
-async def test_final_refresh_waits_for_the_request_in_flight(
+async def test_final_refresh_follows_the_request_in_flight(
     hass: HomeAssistant, clock: SimpleNamespace
 ) -> None:
     manager, status, source = make_live_manager(
@@ -421,10 +421,7 @@ async def test_final_refresh_waits_for_the_request_in_flight(
 
     source.gate.set()
     await settle(hass)
-    assert len(source.calls) == 1
-    status.update(**IDLE)  # the next update picks the final refresh up
-    await settle(hass)
-    assert len(source.calls) == 2
+    assert len(source.calls) == 2  # no further status update was needed
     assert len(manager.live.timeline.events) == 5
     await manager.async_stop()
 
