@@ -70,6 +70,21 @@ its own, and nothing leaves Home Assistant.
 
 ## Troubleshooting and support
 
+To see what the integration is doing, enable debug logging: on the integration's
+page (Settings > Devices & services > Roborock Clean History) choose "Enable
+debug logging", reproduce the problem, then disable it again to download the
+log. Or add this to `configuration.yaml` and restart:
+
+```yaml
+logger:
+  logs:
+    custom_components.roborock_clean_history: debug
+```
+
+The log only names vacuums by the last four characters of their id and never
+includes tokens or your account email, but check it before attaching it to an
+issue and remove anything private.
+
 Open an issue at
 <https://github.com/infy1995/roborock-clean-history/issues> with your robot
 model, Home Assistant version and integration version, and say whether the
