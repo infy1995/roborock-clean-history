@@ -87,9 +87,7 @@ async def test_yaml_resources_fall_back_to_extra_js_url(
         resources=ResourceYAMLCollection([]),
         yaml_dashboards={},
     )
-    with patch(
-        "custom_components.roborock_dashboard.card.add_extra_js_url"
-    ) as add_url:
+    with patch("custom_components.roborock_dashboard.card.add_extra_js_url") as add_url:
         await async_register_card(hass)
 
     add_url.assert_called_once_with(hass, VERSIONED_URL)

@@ -17,7 +17,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.roborock_dashboard import CONFIG_SCHEMA
 from custom_components.roborock_dashboard.const import DOMAIN
 from custom_components.roborock_dashboard.manager import (
-    CleanHistoryManager,
+    VacuumManager,
     async_get_managers,
 )
 
@@ -40,8 +40,8 @@ async def _setup_ours(hass: HomeAssistant) -> MockConfigEntry:
 
 
 async def test_manager_name_falls_back_to_duid(hass: HomeAssistant) -> None:
-    named = CleanHistoryManager(hass, None, _coordinator("duid1", {"name": "Robo"}))
-    unnamed = CleanHistoryManager(hass, None, _coordinator("duid2", {}))
+    named = VacuumManager(hass, None, _coordinator("duid1", {"name": "Robo"}))
+    unnamed = VacuumManager(hass, None, _coordinator("duid2", {}))
     assert named.device_name == "Robo"
     assert unnamed.device_name == "duid2"
     assert unnamed.duid == "duid2"
@@ -94,7 +94,7 @@ async def test_unload_stops_managers(hass: HomeAssistant, make_roborock_entry) -
     make_roborock_entry([_coordinator("a"), _coordinator("b")])
     entry = await _setup_ours(hass)
     managers = list(entry.runtime_data)
-    with patch.object(CleanHistoryManager, "async_stop", AsyncMock()) as stop_mock:
+    with patch.object(VacuumManager, "async_stop", AsyncMock()) as stop_mock:
         assert await hass.config_entries.async_unload(entry.entry_id)
     assert stop_mock.await_count == len(managers)
     assert entry.state is ConfigEntryState.NOT_LOADED
@@ -104,7 +104,7 @@ async def test_device_entry_resolves_core_device(
     hass: HomeAssistant, make_roborock_entry
 ) -> None:
     roborock_entry = make_roborock_entry([_coordinator("duid1")])
-    manager = CleanHistoryManager(hass, None, _coordinator("duid1"))
+    manager = VacuumManager(hass, None, _coordinator("duid1"))
     assert manager.device_entry is None
 
     device = dr.async_get(hass).async_get_or_create(
@@ -255,7 +255,7 @@ async def test_attached_managers_are_started(
 ) -> None:
     core_entry = make_roborock_entry([])
     await _setup_ours(hass)
-    with patch.object(CleanHistoryManager, "async_start", AsyncMock()) as start_mock:
+    with patch.object(VacuumManager, "async_start", AsyncMock()) as start_mock:
         _announce(hass, core_entry, _coordinator("a"))
         await hass.async_block_till_done()
     start_mock.assert_awaited_once_with()
@@ -397,7 +397,7 @@ async def test_repeated_reloads_attach_a_late_vacuum_only_once(
         assert await hass.config_entries.async_reload(entry.entry_id)
         await hass.async_block_till_done()
 
-    with patch.object(CleanHistoryManager, "async_start", AsyncMock()) as start_mock:
+    with patch.object(VacuumManager, "async_start", AsyncMock()) as start_mock:
         _announce(hass, core_entry, _coordinator("a"))
         await hass.async_block_till_done()
     start_mock.assert_awaited_once_with()

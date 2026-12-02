@@ -27,11 +27,11 @@ from .const import (
     ROBOROCK_DOMAIN,
     SIGNAL_COORDINATOR_ADDED,
 )
-from .manager import CleanHistoryManager, short_id
+from .manager import VacuumManager, short_id
 
 _LOGGER = logging.getLogger(__name__)
 
-type CleanHistoryConfigEntry = ConfigEntry[list[CleanHistoryManager]]
+type DashboardConfigEntry = ConfigEntry[list[VacuumManager]]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -43,9 +43,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
-async def async_setup_entry(
-    hass: HomeAssistant, entry: CleanHistoryConfigEntry
-) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: DashboardConfigEntry) -> bool:
     """Attach a manager to every V1 coordinator of the core Roborock entries.
 
     Core creates its coordinators in background tasks after an entry is loaded
@@ -67,7 +65,7 @@ async def async_setup_entry(
         )
         raise ConfigEntryNotReady("No loaded Roborock entry yet")
 
-    managers: list[CleanHistoryManager] = []
+    managers: list[VacuumManager] = []
     reload_on_unload: set[str] = set()
     active = True
 
@@ -97,7 +95,7 @@ async def async_setup_entry(
             # The managers of an unloaded core entry hold dead coordinators.
             reload_on_unload.add(core_entry.entry_id)
             core_entry.async_on_unload(reload_this_entry)
-        manager = CleanHistoryManager(hass, entry, coordinator)
+        manager = VacuumManager(hass, entry, coordinator)
         managers.append(manager)
         _LOGGER.debug(
             "Attached V1 coordinator %s of core entry %s",
@@ -161,7 +159,7 @@ async def async_setup_entry(
 
 
 async def _async_options_updated(
-    hass: HomeAssistant, entry: CleanHistoryConfigEntry
+    hass: HomeAssistant, entry: DashboardConfigEntry
 ) -> None:
     """Reload so new options take effect."""
     _LOGGER.debug(
@@ -174,9 +172,7 @@ async def _async_options_updated(
     await hass.config_entries.async_reload(entry.entry_id)
 
 
-async def async_unload_entry(
-    hass: HomeAssistant, entry: CleanHistoryConfigEntry
-) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: DashboardConfigEntry) -> bool:
     """Stop all managers."""
     _LOGGER.debug(
         "Unloading entry %s (%d manager(s))", entry.entry_id, len(entry.runtime_data)
