@@ -9,6 +9,8 @@ changes bump the minor version.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-03
+
 ### Added
 
 - Event entity "Clean timeline" per vacuum, firing one event for every step of
