@@ -9,6 +9,22 @@ changes bump the minor version.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-03
+
+### Added
+
+- Event entity "Clean timeline" per vacuum, firing one event for every step of
+  the robot's live clean timeline.
+- Sensors "Last clean event" (type of the latest step, with attributes) and
+  "Live timeline events" (diagnostic count) per vacuum.
+- Websocket commands `roborock_dashboard/live` and
+  `roborock_dashboard/subscribe_live` with the live clean state, for the
+  upcoming card.
+- Live clean tracking: the timeline is refreshed from core's status updates,
+  throttled by the option "Live refresh interval", only while a clean runs
+  (plus once after it ends) and only for robots with the clean timeline
+  feature; other robots get empty entities and no timeline requests.
+
 ### Changed
 
 - Release notes show the merged pull requests in a collapsed "What's Changed"
