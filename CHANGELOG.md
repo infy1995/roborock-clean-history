@@ -9,6 +9,13 @@ changes bump the minor version.
 
 ## [Unreleased]
 
+### Changed
+
+- Every pull request must now change the changelog: a new `changelog` check on
+  pull requests fails without an entry under `## [Unreleased]`, unless the
+  pull request has the `no-changelog` label, is a release bump or comes from a
+  bot.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added
