@@ -1,147 +1,83 @@
 # Roborock Clean History
 
 Home Assistant custom integration that adds cleaning history on top of the
-core Roborock integration.
+core Roborock integration: the current clean and a history of past cleans for
+Roborock vacuums that use the V1 protocol. It is built on the core Roborock
+integration, only reads data that integration already holds, and never sends
+commands to your vacuum. It needs no extra cloud account or credentials.
 
-This project is unofficial and is not affiliated with, endorsed by, or
-sponsored by Roborock.
+## What you get
+
+Version 0.1.0 is an early skeleton. Today it provides:
+
+- a config flow and options (see "Setup");
+- the attachment to the vacuums of the core Roborock integration (read-only);
+- a placeholder dashboard card, registered automatically.
+
+Planned for later stages, not available yet: the current clean, a list of past
+cleans, a timeline of records, a card in the style of
+[roborock-vacuum-map-card](https://github.com/PiotrMachowski/lovelace-xiaomi-vacuum-map-card),
+and a map for each record.
+
+## Requirements
+
+- Home Assistant 2026.10 or newer.
+- The core Roborock integration, already set up.
+- A vacuum that uses the Roborock V1 protocol.
 
 ## Installation
 
-Add this repository as a custom repository in HACS (category: Integration,
-repository `https://github.com/infy1995/roborock-clean-history`) or in the
-Marketplace, and install it from there. Inclusion in the default HACS catalog is
-not planned yet.
+1. In HACS (or the built-in Marketplace that replaces it from Home Assistant
+   2026.11), add a custom repository: `https://github.com/infy1995/roborock-clean-history`,
+   category Integration.
+2. Download Roborock Clean History.
+3. Restart Home Assistant.
 
-The Marketplace is the built-in successor of HACS in Home Assistant 2026.11; a
-custom repository works the same way there as in HACS.
+Inclusion in the default HACS catalog is not planned yet.
 
-The dashboard card bundle is built by the release workflow and ships in the
-release assets (`roborock_clean_history.zip`); it is not stored in the
-repository.
+## Setup
 
-## What it does
+Go to Settings > Devices & services > Add integration and choose Roborock
+Clean History. No account or credentials are asked for. Setup stops with a
+message if the core Roborock integration is not set up. Only one
+configuration is possible.
 
-This is an early release (v0.1.0): a working skeleton. Today it provides the
-config flow, attaches to the coordinators of the core Roborock integration
-(read-only) and serves a placeholder dashboard card. The cleaning history
-itself and the real card arrive in later stages.
+Options (Configure on the integration):
 
-The goal:
+- Cleans to keep per vacuum: 10 to 1000, default 100. Older cleans are removed
+  from the history.
+- Live refresh interval: 5 to 120 seconds, default 15. How often the live map
+  is refreshed while a vacuum is cleaning.
 
-- Read cleaning history from the vacuums already set up in the core `roborock`
-  integration, without sending any commands to the devices.
-- Expose that history in Home Assistant and in a Lovelace card.
+## Adding the card
 
-## Development
+The integration serves the card and registers it as a dashboard resource
+(`/roborock_clean_history/roborock-clean-history-card.js`, a JavaScript
+module) automatically; if your dashboard resources are defined in YAML, it is
+added as an extra module instead. Add it to a dashboard as a manual card:
 
-Python tests (Python 3.14):
-
-```bash
-python -m venv .venv
-. .venv/bin/activate
-pip install -r requirements_test.txt   # or: uv pip install -r requirements_test.txt
-pytest --cov
+```yaml
+type: custom:roborock-clean-history-card
 ```
 
-Card (Node LTS):
+For now this shows a placeholder with the version number.
 
-```bash
-cd card && npm ci && npm test && npm run build
-```
+## Privacy and how it works
 
-`requirements_test.txt` is the same file CI installs. Home Assistant and its
-tests are supported on Linux and macOS, so on Windows use WSL.
-`scripts/wsl_test.sh` and `scripts/wsl_card.sh` are the maintainer's WSL
-shortcuts (a virtual environment and build directory outside the repository;
-set `REFRESH=1` to reinstall the pins); they are not required. `python-roborock` is pinned to the version
-required by the Home Assistant release that the test plugin pins, because the
-integration runs on core's copy of the library.
+The integration reads the data the core Roborock integration already holds
+for your vacuums. It stores no tokens or credentials, contacts no service of
+its own, and nothing leaves Home Assistant.
 
-The test environment uses Python 3.14 (the latest `pytest-homeassistant-custom-component`
-release installs and runs on it, so no older interpreter had to be pinned). The WSL shortcut honours
-`PYTHON_VERSION`. Coverage is enforced at 100% (line and branch).
+## Troubleshooting and support
 
-The card bundle is not committed; run `npm run verify` in `card/` (or `scripts/wsl_card.sh`) to lint, test
-(100% coverage) and build it before copying the integration into Home Assistant.
-Without it the integration still loads, but the dashboard card is missing.
+Open an issue at
+<https://github.com/infy1995/roborock-clean-history/issues> with your robot
+model, Home Assistant version and integration version, and say whether the
+core Roborock integration works. Remove tokens, your account email and maps
+from logs before pasting them. For security reports see `SECURITY.md`. To
+work on the project, see `CONTRIBUTING.md`.
 
-CI (`.github/workflows`) runs ruff, the Python tests and the card checks. The
-hassfest and HACS validation workflows run only on GitHub; they cannot be run
-locally.
+## License and disclaimer
 
-Contributions: see `CONTRIBUTING.md`; a development Home Assistant in Docker is
-described in `dev/README.md`. Security: see `SECURITY.md`.
-
-Test fixtures must follow the policy in `tests/fixtures/README.md` (enforced by
-a test).
-
-The brand icons in `custom_components/roborock_clean_history/brand/` are
-placeholders, generated by `scripts/make_icon.py`.
-
-## Releasing
-
-Versions follow [Semantic Versioning](https://semver.org/). While the card and
-the API are unstable the version stays at 0.x, and breaking changes bump the
-minor version. Commits follow Conventional Commits so the changelog can be
-written from them; `CHANGELOG.md` uses the Keep a Changelog format.
-
-The version lives in one place, `version` in
-`custom_components/roborock_clean_history/manifest.json`. The card build reads
-it from there (`card/package.json` keeps a fixed private `0.0.0`).
-`scripts/check_versions.py` checks that it agrees with the newest released
-heading in `CHANGELOG.md`; while the changelog has no released section yet it
-is not compared. CI runs the check, and the release workflow runs it with
-`--tag`, which also requires a released changelog section equal to the tag.
-
-Only the repository owner can publish a release: the release job runs only when
-the workflow was triggered by the owner, and `.github/CODEOWNERS` assigns the
-version, changelog, workflow and script files to the owner.
-
-Releasing is bumping the version; no tag is created by hand. To release, with
-your changes already listed under `## [Unreleased]` in `CHANGELOG.md`:
-
-1. Run the bump script (here for 0.2.0):
-
-   ```bash
-   python scripts/bump_version.py 0.2.0
-   ```
-
-   (On Windows, run it in WSL.)
-
-   It checks that the version is a plain `X.Y.Z` greater than the current one,
-   writes it to `manifest.json`, moves the `## [Unreleased]` entries under a
-   new `## [0.2.0] - <today>` heading, leaves a fresh, empty
-   `## [Unreleased]` on top and prints the commit message. It refuses, and
-   changes nothing, when `## [Unreleased]` has no entries.
-2. Review the changes to `CHANGELOG.md` and `manifest.json`.
-3. Commit as `chore(release): 0.2.0` and merge to `main`. The workflow does the
-   rest.
-
-Tags are plain `vX.Y.Z`. Pre-release tags such as `v0.1.0-rc.1` are not
-supported and fail the version check by design (HACS needs a real release, so
-even the first one is a plain `v0.1.0`).
-
-A push to `main` that changes `version` in `manifest.json` starts
-`.github/workflows/release.yml`. A read-only job compares the version before and
-after the push (`scripts/version_changed.py`); when it is unchanged, or release
-`vX.Y.Z` already exists, the workflow ends without publishing. Otherwise the
-same job checks that the versions match, runs ruff and the Python tests (100%
-coverage), builds the card bundle, zips the contents of the integration folder
-as `roborock_clean_history.zip` and extracts the changelog section as notes. A
-red build ships nothing. A second job, the only one with write access, then
-creates the GitHub release `vX.Y.Z` (and the tag, on the merged commit) with the
-zip and the notes. HACS installs the zip (`zip_release` in `hacs.json`), so the
-bundle never has to be committed.
-
-GitHub keeps only one pending run per concurrency group, so a newer release run
-replaces one that is still waiting behind a running one. Avoid pushing several
-version bumps within a few minutes; a lost run is retried with "Run workflow"
-(below).
-
-If a release fails part-way (for example a flaky step), fix the cause and use
-"Run workflow" on `main` in the Actions tab to retry; it releases the version
-currently in `manifest.json` unless that release already exists.
-
-Fixes after a release go out as a patch version, with an entry under
-`## [Unreleased]` first.
+MIT, see `LICENSE`. This project is unofficial and is not affiliated with,
+endorsed by, or sponsored by Roborock.
