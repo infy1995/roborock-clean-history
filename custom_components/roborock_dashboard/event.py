@@ -54,4 +54,5 @@ class CleanTimelineEventEntity(DashboardEntity, EventEntity):
                     "values": {str(k): v for k, v in event.values.items()},
                 },
             )
-        self.async_write_ha_state()
+            # One state change per event, so automations see every one.
+            self.async_write_ha_state()
