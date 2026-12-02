@@ -8,7 +8,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
-from custom_components.roborock_dashboard.manager import LiveClean
+from custom_components.roborock_dashboard.manager import LiveClean, VacuumManager
 from custom_components.roborock_dashboard.parsing import (
     CleanTimeline,
     CleanTimelineEventType,
@@ -20,6 +20,7 @@ from tests.entity_helpers import (
     entity_id,
     manager_of,
     register_core_device,
+    send_manager_added,
     setup_ours,
 )
 from tests.live_helpers import (
@@ -402,3 +403,74 @@ async def test_requires_authenticated_user(
         # task runner, and not marked as unauthenticated.
         assert not getattr(handler, "_ws_unauth", False)
         assert handler.__module__.startswith("custom_components.roborock_dashboard")
+
+
+async def _subscribe(client, entity_id: str) -> int:
+    await client.send_json_auto_id(
+        {"type": "roborock_dashboard/subscribe_live", "entity_id": entity_id}
+    )
+    msg_id = (await client.receive_json())["id"]
+    await client.receive_json()  # the first payload
+    return msg_id
+
+
+async def test_subscription_survives_a_manager_reload(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    core, entry, (vacuum_id,) = await _setup(hass, make_roborock_entry, "a")
+    old = manager_of(entry, "a")
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client, vacuum_id)
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    new = manager_of(entry, "a")
+    assert new is not old
+    # The new manager's current payload arrives at once.
+    pushed = await client.receive_json()
+    assert pushed["id"] == msg_id
+    assert pushed["event"] == live_payload(new.live)
+
+    new.live.battery = 11
+    new._notify(())
+    update = await client.receive_json()
+    assert update["id"] == msg_id
+    assert update["event"]["battery"] == 11
+    assert old._listeners == []
+    assert len(new._listeners) >= 1
+
+
+async def test_disconnect_after_reload_leaves_no_listeners(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    _, entry, (vacuum_id,) = await _setup(hass, make_roborock_entry, "a")
+    client = await hass_ws_client(hass)
+    await _subscribe(client, vacuum_id)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    new = manager_of(entry, "a")
+    with_sub = len(new._listeners)
+    await client.close()
+    await hass.async_block_till_done()
+    assert len(new._listeners) == with_sub - 1
+
+
+async def test_other_vacuum_announced_does_not_move_the_subscription(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    core, entry, (vacuum_id,) = await _setup(hass, make_roborock_entry, "a")
+    mine = manager_of(entry, "a")
+    client = await hass_ws_client(hass)
+    await _subscribe(client, vacuum_id)
+    before = len(mine._listeners)
+
+    other = VacuumManager(hass, entry, _vacuum("b"))
+    send_manager_added(hass, entry, other)
+    await hass.async_block_till_done()
+
+    assert len(mine._listeners) == before
+    assert other._listeners == []
+    mine.live.battery = 5
+    mine._notify(())
+    assert (await client.receive_json())["event"]["battery"] == 5
+

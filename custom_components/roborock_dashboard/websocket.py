@@ -10,8 +10,9 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import ROBOROCK_DOMAIN
+from .const import ROBOROCK_DOMAIN, SIGNAL_MANAGER_ADDED
 from .manager import LiveClean, VacuumManager, async_get_managers
 
 _LOGGER = logging.getLogger(__name__)
@@ -94,7 +95,10 @@ async def ws_live(
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): COMMAND_SUBSCRIBE_LIVE, vol.Required("entity_id"): str}
+    {
+        vol.Required("type"): COMMAND_SUBSCRIBE_LIVE,
+        vol.Required("entity_id"): str,
+    }
 )
 @websocket_api.async_response
 async def ws_subscribe_live(
@@ -107,14 +111,40 @@ async def ws_subscribe_live(
     if manager is None:
         return
     msg_id = msg["id"]
+    # The listener moves to the manager that replaces this one after a reload
+    # (options change, core entry reload): the same config entry announces it.
+    # Limitation: a manager that stops and is not replaced does not tell its
+    # listeners, so a subscriber then keeps its last payload until the card
+    # resubscribes; the card should resubscribe when the connection drops.
+    current = manager
+    remove_listener = manager.add_live_listener(lambda live, _events: push(live))
 
     @callback
-    def forward(live: LiveClean, events: Any) -> None:
+    def push(live: LiveClean) -> None:
         connection.send_message(websocket_api.event_message(msg_id, live_payload(live)))
 
-    connection.subscriptions[msg_id] = manager.add_live_listener(forward)
+    @callback
+    def manager_added(added: VacuumManager) -> None:
+        nonlocal current, remove_listener
+        if added.duid != manager.duid or added is current:
+            return
+        remove_listener()
+        current = added
+        remove_listener = added.add_live_listener(lambda live, _events: push(live))
+        push(added.live)
+
+    remove_dispatcher = async_dispatcher_connect(
+        hass, SIGNAL_MANAGER_ADDED.format(manager.entry.entry_id), manager_added
+    )
+
+    @callback
+    def unsubscribe() -> None:
+        remove_dispatcher()
+        remove_listener()
+
+    connection.subscriptions[msg_id] = unsubscribe
     connection.send_result(msg_id)
-    forward(manager.live, ())
+    push(manager.live)
 
 
 @callback
