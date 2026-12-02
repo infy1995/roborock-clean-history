@@ -17,6 +17,8 @@ OLD_NAMES = (
     "RoborockCleanHistory",
     "CleanHistoryManager",
     "CleanHistoryConfigEntry",
+    "CleanHistoryConfigFlow",
+    "CleanHistoryOptionsFlow",
 )
 NEW_DOMAIN = "roborock_dashboard"
 NEW_ZIP = f"{NEW_DOMAIN}.zip"
@@ -135,3 +137,12 @@ def test_release_names_agree() -> None:
     rel = re.search(r'^BUNDLE_REL="([^"]+)"', common, re.M)
     assert rel is not None
     assert bundle.group(1) == built.group(1) == Path(rel.group(1)).name
+
+    out_dir = re.search(r"outDir: '([^']+)'", vite)
+    assert out_dir is not None
+    package_dir = Path("custom_components") / NEW_DOMAIN
+    assert (
+        (ROOT / "card" / out_dir.group(1)).resolve()
+        == (ROOT / package_dir / "frontend").resolve()
+        == (ROOT / Path(rel.group(1)).parent).resolve()
+    )
