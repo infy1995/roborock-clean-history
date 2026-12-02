@@ -1,6 +1,11 @@
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
+from homeassistant.components.roborock.coordinator import (
+    RoborockB01Q7UpdateCoordinator,
+    RoborockB01Q10UpdateCoordinator,
+    RoborockDataUpdateCoordinator,
+    RoborockDataUpdateCoordinatorA01,
+)
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
@@ -13,8 +18,13 @@ from custom_components.roborock_clean_history.manager import (
 )
 
 
-def _coordinator(duid: str, device_info: dict | None = None) -> SimpleNamespace:
-    return SimpleNamespace(duid=duid, device_info=device_info or {}, config_entry=None)
+def _coordinator(
+    duid: str,
+    device_info: dict | None = None,
+    kind: type = RoborockDataUpdateCoordinator,
+) -> Mock:
+    """Return a stand-in that core's ``isinstance`` checks accept as ``kind``."""
+    return Mock(spec=kind, duid=duid, device_info=device_info or {})
 
 
 async def _setup_ours(hass: HomeAssistant) -> MockConfigEntry:
@@ -51,11 +61,16 @@ async def test_setup_without_roborock_entry_is_not_ready(hass: HomeAssistant) ->
 async def test_only_v1_coordinators_are_used(
     hass: HomeAssistant, make_roborock_entry
 ) -> None:
-    roborock_entry = make_roborock_entry([_coordinator("a")])
-    roborock_entry.runtime_data.a01 = [object()]
-    roborock_entry.runtime_data.b01 = [object()]
+    make_roborock_entry(
+        [
+            _coordinator("a"),
+            _coordinator("wet_dry", kind=RoborockDataUpdateCoordinatorA01),
+            _coordinator("q7", kind=RoborockB01Q7UpdateCoordinator),
+            _coordinator("q10", kind=RoborockB01Q10UpdateCoordinator),
+        ]
+    )
     entry = await _setup_ours(hass)
-    assert len(entry.runtime_data) == 1
+    assert [m.duid for m in entry.runtime_data] == ["a"]
 
 
 async def test_reload_when_roborock_entry_reloads(
