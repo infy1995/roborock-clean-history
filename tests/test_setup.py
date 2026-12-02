@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, patch
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.roborock_clean_history.const import DOMAIN
@@ -78,3 +79,17 @@ async def test_unload_stops_managers(hass: HomeAssistant, make_roborock_entry) -
         assert await hass.config_entries.async_unload(entry.entry_id)
     assert stop_mock.await_count == len(managers)
     assert entry.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_device_entry_resolves_core_device(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    roborock_entry = make_roborock_entry([_coordinator("duid1")])
+    manager = CleanHistoryManager(hass, None, _coordinator("duid1"))
+    assert manager.device_entry is None
+
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=roborock_entry.entry_id,
+        identifiers={("roborock", "duid1")},
+    )
+    assert manager.device_entry == device
