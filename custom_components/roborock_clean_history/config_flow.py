@@ -56,9 +56,6 @@ class CleanHistoryConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if not self.hass.config_entries.async_entries(ROBOROCK_DOMAIN):
-            _LOGGER.warning(
-                "Cannot set up: the core Roborock integration has no entries"
-            )
             return self.async_abort(reason="no_roborock")
         if user_input is not None:
             _LOGGER.debug("Creating the Roborock Clean History entry")
@@ -78,7 +75,6 @@ class CleanHistoryOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if user_input is not None:
-            _LOGGER.debug("Options saved: %s", user_input)
             return self.async_create_entry(data=user_input)
         options = self.config_entry.options
         schema = vol.Schema(

@@ -31,14 +31,14 @@ async def async_register_card(hass: HomeAssistant) -> None:
         _LOGGER.warning(
             "Card bundle %s not found; the dashboard card will not load "
             "(release builds include it)",
-            BUNDLE_PATH,
+            BUNDLE_PATH.name,
         )
     await hass.http.async_register_static_paths(
         [StaticPathConfig(CARD_URL, str(BUNDLE_PATH), cache_headers=False)]
     )
     integration = await async_get_integration(hass, DOMAIN)
     url = f"{CARD_URL}?v={integration.version}"
-    _LOGGER.debug("Serving the card bundle %s at %s", BUNDLE_PATH, CARD_URL)
+    _LOGGER.debug("Serving the card bundle %s at %s", BUNDLE_PATH.name, CARD_URL)
 
     resources = hass.data[LOVELACE_DATA].resources
     if not isinstance(resources, ResourceStorageCollection):

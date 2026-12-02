@@ -18,7 +18,15 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.typing import ConfigType
 
 from .card import async_register_card
-from .const import DOMAIN, ROBOROCK_DOMAIN, SIGNAL_COORDINATOR_ADDED
+from .const import (
+    CONF_LIVE_INTERVAL,
+    CONF_RETENTION,
+    DEFAULT_LIVE_INTERVAL,
+    DEFAULT_RETENTION,
+    DOMAIN,
+    ROBOROCK_DOMAIN,
+    SIGNAL_COORDINATOR_ADDED,
+)
 from .manager import CleanHistoryManager, short_id
 
 _LOGGER = logging.getLogger(__name__)
@@ -53,9 +61,8 @@ async def async_setup_entry(
         sum(1 for e in core_entries if e.state is ConfigEntryState.LOADED),
     )
     if not any(e.state is ConfigEntryState.LOADED for e in core_entries):
-        _LOGGER.warning(
-            "No loaded core Roborock entry (%d found); will retry. "
-            "Set up and load the core Roborock integration first",
+        _LOGGER.debug(
+            "No loaded core Roborock entry (%d found); setup will be retried",
             len(core_entries),
         )
         raise ConfigEntryNotReady("No loaded Roborock entry yet")
@@ -158,7 +165,11 @@ async def _async_options_updated(
 ) -> None:
     """Reload so new options take effect."""
     _LOGGER.debug(
-        "Options of %s changed to %s; reloading", entry.entry_id, dict(entry.options)
+        "Options of %s changed (retention_cleans=%s, "
+        "live_refresh_seconds=%s); reloading",
+        entry.entry_id,
+        entry.options.get(CONF_RETENTION, DEFAULT_RETENTION),
+        entry.options.get(CONF_LIVE_INTERVAL, DEFAULT_LIVE_INTERVAL),
     )
     await hass.config_entries.async_reload(entry.entry_id)
 
