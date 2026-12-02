@@ -2,11 +2,9 @@ import json
 from typing import Any
 from unittest.mock import patch
 
-import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from homeassistant.setup import async_setup_component
 
 from custom_components.roborock_dashboard.manager import LiveClean, VacuumManager
 from custom_components.roborock_dashboard.parsing import (
@@ -45,16 +43,6 @@ KEYS = {
     "room_id",
     "events",
 }
-
-
-@pytest.fixture(autouse=True)
-async def real_websocket_api(
-    hass: HomeAssistant, real_http: None, mock_dependencies: None
-) -> None:
-    """Set up the real ``websocket_api`` (conftest only marks it as loaded)."""
-    # conftest added it with ``update``, which skips the set's own bookkeeping.
-    set.discard(hass.config.components, "websocket_api")
-    assert await async_setup_component(hass, "websocket_api", {})
 
 
 def _vacuum(duid: str, status: FakeStatus | None = None) -> Any:
