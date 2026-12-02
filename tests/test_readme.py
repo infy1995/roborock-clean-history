@@ -19,3 +19,13 @@ def test_readme_logo_files_exist() -> None:
         path = unquote(url)
         assert path.startswith("custom_components/roborock_dashboard/brand/")
         assert (ROOT / path).is_file(), path
+
+
+def test_readme_my_home_assistant_links() -> None:
+    """The install button points at this repository; there is no setup button."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert (
+        "https://my.home-assistant.io/redirect/hacs_repository/"
+        "?owner=infy1995&repository=roborock-dashboard&category=integration"
+    ) in readme
+    assert "config_flow_start" not in readme
