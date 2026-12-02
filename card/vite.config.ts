@@ -1,0 +1,38 @@
+import { defineConfig } from 'vitest/config';
+import pkg from './package.json' with { type: 'json' };
+
+export default defineConfig(({ command }) => ({
+  oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
+  define: {
+    __CARD_VERSION__: JSON.stringify(pkg.version),
+    ...(command === 'build' ? { 'process.env.NODE_ENV': JSON.stringify('production') } : {}),
+  },
+  build: {
+    // The Home Assistant integration serves the committed bundle from this folder.
+    outDir: '../custom_components/roborock_clean_history/frontend',
+    emptyOutDir: false,
+    lib: {
+      entry: 'src/main.tsx',
+      name: 'RoborockCleanHistoryCard',
+      fileName: () => 'roborock-clean-history-card.js',
+      formats: ['es'],
+    },
+    rolldownOptions: {
+      // Library mode keeps whitespace in ES output; Home Assistant loads this file
+      // directly, so minify it fully.
+      output: { codeSplitting: false, minify: true },
+    },
+  },
+  test: {
+    include: ['src/**/*.test.{ts,tsx}'],
+    environment: 'jsdom',
+    globals: true,
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.test.{ts,tsx}', 'src/globals.d.ts'],
+      reporter: ['text'],
+      thresholds: { lines: 100, branches: 100, functions: 100, statements: 100 },
+    },
+  },
+}));
