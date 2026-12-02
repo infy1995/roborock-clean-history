@@ -77,12 +77,16 @@ there is no data to migrate. To switch:
    integration.
 2. Settings > Dashboards > Resources (advanced mode): delete the old
    `/roborock_clean_history/...` resource if it is still listed.
-3. In HACS (or the Marketplace), remove the old custom repository entry
+3. In HACS (or the Marketplace), remove (uninstall) the downloaded Roborock
+   Clean History, or delete the folder `custom_components/roborock_clean_history`
+   by hand, then restart Home Assistant. Removing only the repository entry
+   leaves the old integration installed.
+4. In HACS (or the Marketplace), remove the old custom repository entry
    (`https://github.com/infy1995/roborock-clean-history`), add
    `https://github.com/infy1995/roborock-dashboard` (category Integration),
    download Roborock Dashboard and restart Home Assistant.
-4. Settings > Devices & services > Add integration: add Roborock Dashboard.
-5. In your dashboards, change `type: custom:roborock-clean-history-card` to
+5. Settings > Devices & services > Add integration: add Roborock Dashboard.
+6. In your dashboards, change `type: custom:roborock-clean-history-card` to
    `type: custom:roborock-dashboard-card`.
 
 ## Privacy and how it works
