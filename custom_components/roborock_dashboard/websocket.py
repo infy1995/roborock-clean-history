@@ -93,9 +93,32 @@ async def ws_live(
         connection.send_result(msg["id"], live_payload(manager.live))
 
 
+@websocket_api.websocket_command(
+    {vol.Required("type"): COMMAND_SUBSCRIBE_LIVE, vol.Required("entity_id"): str}
+)
+@websocket_api.async_response
+async def ws_subscribe_live(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Send the live clean now and again on every update, until cancelled."""
+    manager = _require_manager(hass, connection, msg)
+    if manager is None:
+        return
+    msg_id = msg["id"]
+
+    @callback
+    def forward(live: LiveClean, events: Any) -> None:
+        connection.send_message(websocket_api.event_message(msg_id, live_payload(live)))
+
+    connection.subscriptions[msg_id] = manager.add_live_listener(forward)
+    connection.send_result(msg_id)
+    forward(manager.live, ())
 
 
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register the commands (once per Home Assistant start)."""
     websocket_api.async_register_command(hass, ws_live)
+    websocket_api.async_register_command(hass, ws_subscribe_live)
