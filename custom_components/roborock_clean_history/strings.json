@@ -1,0 +1,29 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Roborock Clean History",
+        "description": "Adds a per-clean history (map, route and statistics) on top of your Roborock vacuums from the core integration. No account or credentials are needed."
+      }
+    },
+    "abort": {
+      "no_roborock": "Set up the core Roborock integration first. This integration reads its vacuums.",
+      "single_instance_allowed": "Already configured. Only a single configuration is possible."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Roborock Clean History options",
+        "data": {
+          "retention_cleans": "Cleans to keep per vacuum",
+          "live_refresh_seconds": "Live refresh interval"
+        },
+        "data_description": {
+          "retention_cleans": "Older cleans beyond this number are removed from the history (10 to 1000).",
+          "live_refresh_seconds": "How often the live map is refreshed while a vacuum is cleaning, in seconds (5 to 120)."
+        }
+      }
+    }
+  }
+}

@@ -161,3 +161,29 @@ async def test_repeated_reloads_do_not_stack_core_callbacks(
         await roborock_entry._async_process_on_unload(hass)
         await hass.async_block_till_done()
     reload_mock.assert_awaited_once_with(entry.entry_id)
+
+
+async def test_options_change_reloads_entry(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    make_roborock_entry([_coordinator("a")])
+    entry = await _setup_ours(hass)
+    with patch.object(
+        hass.config_entries, "async_reload", AsyncMock(return_value=True)
+    ) as reload_mock:
+        hass.config_entries.async_update_entry(entry, options={"retention_cleans": 50})
+        await hass.async_block_till_done()
+    reload_mock.assert_awaited_once_with(entry.entry_id)
+
+
+async def test_unchanged_options_do_not_reload(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    make_roborock_entry([_coordinator("a")])
+    entry = await _setup_ours(hass)
+    with patch.object(
+        hass.config_entries, "async_reload", AsyncMock(return_value=True)
+    ) as reload_mock:
+        hass.config_entries.async_update_entry(entry, options=dict(entry.options))
+        await hass.async_block_till_done()
+    reload_mock.assert_not_awaited()
