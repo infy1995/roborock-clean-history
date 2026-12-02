@@ -95,11 +95,16 @@ async def test_yaml_resources_fall_back_to_extra_js_url(
     add_url.assert_called_once_with(hass, VERSIONED_URL)
 
 
-async def test_static_path_serves_bundle(hass: HomeAssistant, hass_client) -> None:
-    assert await async_setup_component(hass, DOMAIN, {})
+async def test_static_path_serves_bundle(
+    hass: HomeAssistant, hass_client, tmp_path: Path
+) -> None:
+    stub = tmp_path / "card.js"
+    stub.write_text("// stub roborock-clean-history-card bundle")
+    with patch("custom_components.roborock_clean_history.card.BUNDLE_PATH", stub):
+        assert await async_setup_component(hass, DOMAIN, {})
     client = await hass_client()
 
     response = await client.get(CARD_URL)
 
     assert response.status == 200
-    assert "roborock-clean-history-card" in await response.text()
+    assert await response.text() == stub.read_text()
