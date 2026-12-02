@@ -38,9 +38,21 @@ def test_extracts_a_middle_section():
     )
 
 
-def test_extracts_the_last_section_up_to_the_end():
+def test_last_section_stops_before_the_link_references():
     assert changelog_section.extract_section(CHANGELOG, "0.1.0") == (
-        "### Added\n\n- First thing.\n\n[0.1.0]: https://example.invalid/0.1.0"
+        "### Added\n\n- First thing."
+    )
+
+
+def test_last_section_without_link_references_runs_to_the_end():
+    text = "## [0.1.0] - x\n\n- Only thing.\n"
+    assert changelog_section.extract_section(text, "0.1.0") == "- Only thing."
+
+
+def test_bracketed_text_inside_a_section_is_not_a_link_reference():
+    text = "## [0.1.0] - x\n\n- See [the docs] for more.\n- [x] done\n"
+    assert changelog_section.extract_section(text, "0.1.0") == (
+        "- See [the docs] for more.\n- [x] done"
     )
 
 

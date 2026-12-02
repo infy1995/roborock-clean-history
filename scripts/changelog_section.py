@@ -23,8 +23,10 @@ def extract_section(text: str, version: str) -> str | None:
     if start is None:
         return None
     rest = text[start.end() :]
-    following = re.search(r"^## \[", rest, re.MULTILINE)
-    body = rest[: following.start()] if following else rest
+    # The section ends at the next release heading or, for the last section, at
+    # the Keep a Changelog link references (`[0.1.0]: https://...`) at the bottom.
+    end = re.search(r"^(?:## \[|\[[^\]]+\]: )", rest, re.MULTILINE)
+    body = rest[: end.start()] if end else rest
     return body.strip() or None
 
 
