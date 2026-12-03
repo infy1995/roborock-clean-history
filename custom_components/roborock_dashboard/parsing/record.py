@@ -1,9 +1,10 @@
 """Model and parser for `get_clean_record` responses.
 
-The core fields follow python-roborock's `CleanRecordConverter` (as of 7.26.1).
-They are mirrored here, not reused: older releases merge multi-phase cleans
-differently, and the library logs rejected values and unknown codes. Never logs
-or echoes payloads.
+The core fields follow python-roborock's `CleanRecordConverter` (as of 7.26.1),
+and a multi-phase merge also sums `cleaned_area` and `wash_time` and keeps the
+first `task_id`. They are mirrored here, not reused: older releases merge
+multi-phase cleans differently, and the library logs rejected values and unknown
+codes. Never logs or echoes payloads.
 """
 
 from dataclasses import asdict, dataclass, fields
@@ -105,9 +106,16 @@ _ENUM_FIELDS: dict[str, type[IntEnum]] = {
     "finish_reason": RoborockFinishReason,
 }
 # Reported per phase of a multi-phase clean, so they add up.
-_SUMMED_FIELDS = ("duration", "area", "avoid_count", "wash_count")
-# Reported by the first phase for the whole clean.
-_FIRST_PHASE_FIELDS = ("begin", "start_type")
+_SUMMED_FIELDS = (
+    "duration",
+    "area",
+    "avoid_count",
+    "wash_count",
+    "cleaned_area",
+    "wash_time",
+)
+# The first phase identifies the whole clean.
+_FIRST_PHASE_FIELDS = ("begin", "start_type", "task_id")
 _LEGACY_FIELDS = ("begin", "end", "duration", "area")
 
 

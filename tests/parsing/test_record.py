@@ -103,6 +103,9 @@ def test_parse_multi_phase_list_merges() -> None:
                 "finish_reason": 21,
                 "avoid_count": 1,
                 "cleaned_area": 1_100_000,
+                "wash_time": 30,
+                "task_id": 99,
+                "sub_source": 1,
                 "clean_times": 1,
                 "area_ids": [1],
             },
@@ -118,6 +121,9 @@ def test_parse_multi_phase_list_merges() -> None:
                 "finish_reason": 56,
                 "avoid_count": 2,
                 "cleaned_area": 2_200_000,
+                "wash_time": 40,
+                "task_id": 299,
+                "sub_source": 2,
                 "clean_times": 2,
                 "area_ids": [2, 3],
             },
@@ -135,16 +141,24 @@ def test_parse_multi_phase_list_merges() -> None:
     assert record.complete == 1
     assert record.clean_type == RoborockCleanType(3)
     assert record.finish_reason == RoborockFinishReason(56)
-    assert record.cleaned_area == 2_200_000
+    assert record.cleaned_area == 3_300_000
+    assert record.wash_time == 70
+    assert record.task_id == 99
+    assert record.sub_source == 2
     assert record.clean_times == 2
     assert record.area_ids == (2, 3)
 
 
 def test_parse_multi_phase_sums_only_reported_values() -> None:
-    record = parse_record_response([{"wash_count": 2, "duration": 5}, {"begin": 9}])
+    record = parse_record_response([{"wash_count": 2, "duration": 5}, {"task_id": 4}])
     assert record.wash_count == 2
     assert record.duration == 5
+    assert record.area is None
+    assert record.cleaned_area is None
+    assert record.wash_time is None
+    # The first phase did not report them, so a later one does not stand in.
     assert record.begin is None
+    assert record.task_id is None
     assert record.start_type is None
 
 
