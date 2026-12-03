@@ -82,13 +82,36 @@ def test_parse_accepts_a_bare_dict() -> None:
     assert parse_record_response(response[0]) == parse_record_response(response)
 
 
-def test_empty_dict_gives_an_empty_record() -> None:
-    record = parse_record_response({})
-    assert record == CleanRecordDetail()
+def test_optional_values_may_be_absent() -> None:
+    record = parse_record_response({"begin": 1})
+    assert record == CleanRecordDetail(begin=1)
     assert record.area_m2 is None
     assert record.cleaned_area_m2 is None
-    assert record.begin_datetime is None
     assert record.end_datetime is None
+    assert CleanRecordDetail().begin_datetime is None
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {},
+        {"result": "SECRET"},
+        {"begin": None},
+        {"begin": 0},
+        {"begin": -5},
+        {"begin": "SECRET"},
+        {"begin": 1.5},
+        {"begin": True},
+    ],
+)
+def test_record_without_a_valid_begin_is_rejected(record: dict[str, Any]) -> None:
+    for response in (record, [record], [record, {"begin": 9}]):
+        with pytest.raises(CleanRecordParseError) as err:
+            parse_record_response(response)
+        assert "SECRET" not in str(err.value)
+    with pytest.raises(CleanRecordParseError) as err:
+        CleanRecordDetail.from_dict(record)
+    assert "SECRET" not in str(err.value)
 
 
 def test_parse_multi_phase_list_merges() -> None:
@@ -156,14 +179,16 @@ def test_parse_multi_phase_list_merges() -> None:
 
 
 def test_parse_multi_phase_sums_only_reported_values() -> None:
-    record = parse_record_response([{"wash_count": 2, "duration": 5}, {"task_id": 4}])
+    record = parse_record_response(
+        [{"begin": 9, "wash_count": 2, "duration": 5}, {"task_id": 4}]
+    )
+    assert record.begin == 9
     assert record.wash_count == 2
     assert record.duration == 5
     assert record.area is None
     assert record.cleaned_area is None
     assert record.wash_time is None
     # The first phase did not report them, so a later one does not stand in.
-    assert record.begin is None
     assert record.task_id is None
     assert record.start_type is None
 
@@ -210,12 +235,16 @@ def test_unknown_enum_values_do_not_raise(caplog: pytest.LogCaptureFixture) -> N
 def test_wrong_value_types_become_none_without_logging(
     value: object, caplog: pytest.LogCaptureFixture
 ) -> None:
-    raw = {
+    raw: dict[str, object] = {
         field.name: value
         for field in dataclasses.fields(CleanRecordDetail)
         if field.name != "area_ids"
     }
-    assert parse_record_response(raw) == CleanRecordDetail()
+    raw["begin"] = 1
+    assert parse_record_response(raw) == CleanRecordDetail(begin=1)
+    assert CleanRecordDetail.from_dict(raw | {"area_ids": value}) == CleanRecordDetail(
+        begin=1, area_ids=() if value == [] else None
+    )
     assert not caplog.records
 
 
@@ -246,11 +275,13 @@ def test_unknown_code_survives_the_store() -> None:
 
 def test_extra_fields_accept_ints_and_flags() -> None:
     record = parse_record_response(
-        {name: index for index, name in enumerate(EXTRA_INT_FIELDS)}
+        {name: index for index, name in enumerate(EXTRA_INT_FIELDS)} | {"begin": 1}
     )
     for index, name in enumerate(EXTRA_INT_FIELDS):
         assert getattr(record, name) == index, name
-    flags = parse_record_response({"has_omission": True, "is_replenish": False})
+    flags = parse_record_response(
+        {"begin": 1, "has_omission": True, "is_replenish": False}
+    )
     assert type(flags.has_omission) is int
     assert (flags.has_omission, flags.is_replenish) == (1, 0)
 
@@ -267,7 +298,8 @@ def test_extra_fields_accept_ints_and_flags() -> None:
     ],
 )
 def test_area_ids(value: object, expected: tuple[int, ...] | None) -> None:
-    assert parse_record_response({"area_ids": value}).area_ids == expected
+    record = parse_record_response({"begin": 1, "area_ids": value})
+    assert record.area_ids == expected
 
 
 @pytest.mark.parametrize(
@@ -295,11 +327,11 @@ def test_invalid_responses_raise(response: object) -> None:
     "response",
     [
         _fixture("saros_zone_routine_first"),
-        {"area_ids": [1, 2], "has_omission": 1},
-        {"area_ids": [], "finish_reason": 987_654},
-        {},
+        {"begin": 1, "area_ids": [1, 2], "has_omission": 1},
+        {"begin": 1, "area_ids": [], "finish_reason": 987_654},
+        {"begin": 1},
     ],
-    ids=["saros", "areas", "unknown-enum", "empty"],
+    ids=["saros", "areas", "unknown-enum", "minimal"],
 )
 def test_round_trip_to_dict_from_dict(response: object) -> None:
     record = parse_record_response(response)

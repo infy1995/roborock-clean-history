@@ -4,7 +4,8 @@ The core fields follow python-roborock's `CleanRecordConverter` (as of 7.26.1),
 and a multi-phase merge also sums `cleaned_area` and `wash_time` and keeps the
 first `task_id`. They are mirrored here, not reused: older releases merge
 multi-phase cleans differently, and the library logs rejected values and unknown
-codes. Never logs or echoes payloads.
+codes. Unlike the library, a record without a positive `begin` timestamp is
+rejected. Never logs or echoes payloads.
 """
 
 from dataclasses import asdict, dataclass, fields, replace
@@ -15,7 +16,7 @@ from roborock import RoborockCleanType, RoborockFinishReason, RoborockStartType
 
 
 class CleanRecordParseError(Exception):
-    """The response does not have the expected shape.
+    """The data is not a clean record.
 
     The message describes the shape, never the payload itself.
     """
@@ -24,6 +25,8 @@ class CleanRecordParseError(Exception):
 @dataclass(frozen=True)
 class CleanRecordDetail:
     """One finished clean: the library's `CleanRecord` plus the fields it drops.
+
+    The parser and `from_dict` only return records with a positive `begin`.
 
     A field is None when the robot did not report it or sent an unusable value.
     The `raw_*` fields keep the codes as received, so a code the library does not
@@ -89,13 +92,20 @@ class CleanRecordDetail:
     def from_dict(cls, data: object) -> "CleanRecordDetail":
         """Build a record from a dict made by `to_dict`.
 
-        Unknown keys are ignored and unusable values become None.
+        Unknown keys are ignored and unusable values become None, but data
+        without a positive `begin` is rejected.
         """
         if not isinstance(data, dict):
             raise CleanRecordParseError("record is not an object")
+        return _require_begin(cls._read(data))
+
+    @classmethod
+    def _read(cls, data: dict[str, object]) -> "CleanRecordDetail":
         values: dict[str, object] = {}
         for field in fields(cls):
-            if field.name == "area_ids":
+            if field.name == "begin":
+                values[field.name] = _timestamp(data.get(field.name))
+            elif field.name == "area_ids":
                 values[field.name] = _int_tuple(data.get(field.name))
             elif field.name not in _ENUM_FIELDS:
                 values[field.name] = _int(data.get(field.name))
@@ -128,6 +138,19 @@ def _int(value: object) -> int | None:
     return int(value) if isinstance(value, int) else None
 
 
+def _timestamp(value: object) -> int | None:
+    # A flag is not a point in time.
+    return None if isinstance(value, bool) else _int(value)
+
+
+def _require_begin(record: CleanRecordDetail) -> CleanRecordDetail:
+    # The begin timestamp identifies a clean; without it, an answer such as `{}`
+    # would pass for a record.
+    if record.begin is None or record.begin <= 0:
+        raise CleanRecordParseError("record has no valid begin timestamp")
+    return record
+
+
 def _int_tuple(value: object) -> tuple[int, ...] | None:
     if not isinstance(value, list):
         return None
@@ -156,7 +179,7 @@ def _utc(timestamp: int | None) -> datetime | None:
 def _from_wire(record: dict[str, object]) -> CleanRecordDetail:
     """Build a record from one record object sent by the robot."""
     raw_codes = {f"raw_{name}": record.get(name) for name in _ENUM_FIELDS}
-    return CleanRecordDetail.from_dict(record | raw_codes)
+    return CleanRecordDetail._read(record | raw_codes)
 
 
 def _merge_phases(phases: list[dict[str, object]]) -> CleanRecordDetail:
@@ -173,8 +196,6 @@ def _merge_phases(phases: list[dict[str, object]]) -> CleanRecordDetail:
 
 def _parse_legacy(values: list[object]) -> CleanRecordDetail:
     """Parse the old positional format: begin, end, duration, area, ..."""
-    if _int(values[0]) is None:
-        raise CleanRecordParseError("record list does not start with a timestamp")
     return _from_wire(dict(zip(_LEGACY_FIELDS, values, strict=False)))
 
 
@@ -187,7 +208,7 @@ def parse_record_response(response: object) -> CleanRecordDetail:
     if isinstance(response, list) and len(response) == 1:
         response = response[0]
     if isinstance(response, dict):
-        return _from_wire(response)
+        return _require_begin(_from_wire(response))
     if not isinstance(response, list):
         raise CleanRecordParseError("response is neither an object nor a list")
     if not response:
@@ -195,5 +216,5 @@ def parse_record_response(response: object) -> CleanRecordDetail:
     if any(isinstance(item, dict) for item in response):
         if not all(isinstance(item, dict) for item in response):
             raise CleanRecordParseError("response mixes record formats")
-        return _merge_phases(response)
-    return _parse_legacy(response)
+        return _require_begin(_merge_phases(response))
+    return _require_begin(_parse_legacy(response))
