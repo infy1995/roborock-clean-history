@@ -70,11 +70,32 @@ commands.
   is omitted on purpose) and for the card.
 - `ruff check` and `ruff format --check` must pass.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
-- Add an entry under `## [Unreleased]` in `CHANGELOG.md` for user-visible changes.
+- Every pull request changes `CHANGELOG.md`; see [Changelog entries](#changelog-entries).
 - The built card bundle is never committed; CI and the release workflow build it.
 - No private data (tokens, account email, maps) in code, fixtures, issues or logs.
 
 For security reports see `SECURITY.md`.
+
+## Changelog entries
+
+Every pull request must change `CHANGELOG.md` (the file at the repository root)
+with an entry under `## [Unreleased]`. The `changelog` check enforces this and
+fails with the fix in its message. Pick the Keep a Changelog heading by type:
+`feat` goes under `### Added`, `fix` under `### Fixed`, and everything else
+(docs, tests, CI, refactors, chores) under `### Changed`. Several entries under
+one heading are fine.
+
+The only exemptions are pull requests opened by a bot account such as
+`dependabot[bot]` and pull requests with the `no-changelog` label. Use the label
+only when nobody, neither users nor contributors, needs to know about the change,
+for example a typo fix in a code comment. When in doubt, write the entry. The
+release bump needs no exemption because it changes the changelog itself.
+
+Entries are shown to users in Home Assistant's update dialog and on the GitHub
+release page, so write them for users: what changed for them, in plain words,
+not what you did in the code. Good: `Event entity "Clean timeline" per vacuum,
+firing one event for every step of the live clean timeline.` Weak: `refactor
+manager listener`.
 
 ## Releasing
 

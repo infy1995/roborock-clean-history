@@ -9,6 +9,11 @@ changes bump the minor version.
 
 ## [Unreleased]
 
+### Changed
+
+- Every pull request now has to add an entry to this changelog, so each release
+  lists what changed.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added
