@@ -1,0 +1,672 @@
+"""The per-vacuum clean history: cache, gentle backfill and persistence."""
+
+import asyncio
+import logging
+from datetime import timedelta
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant.common import async_fire_time_changed
+
+from custom_components.roborock_dashboard import history as history_module
+from custom_components.roborock_dashboard.history import (
+    CleanHistory,
+    HistoryEntry,
+    history_store_key,
+)
+from custom_components.roborock_dashboard.parsing import CleanRecordDetail
+from tests.timeline_helpers import BASE
+
+PACKAGE = "custom_components.roborock_dashboard"
+DUID = "duid-history-1234"
+KEY = f"roborock_dashboard.history.{DUID}"
+
+
+@pytest.fixture(autouse=True)
+def debug_logs(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG, logger=PACKAGE)
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """A controllable ``time`` for the retry delay."""
+    fake = SimpleNamespace(now=5000.0)
+    fake.monotonic = lambda: fake.now
+    monkeypatch.setattr(history_module, "time", fake)
+    return fake
+
+
+class FakeRecords:
+    """The record side of a ``CleanDataSource``."""
+
+    def __init__(self, *ids: int) -> None:
+        self.ids = list(ids)
+        self.calls: list[int] = []
+        self.failing: set[int] = set()
+        # A record whose begin is not the requested id.
+        self.begins: dict[int, int] = {}
+        self.gate: asyncio.Event | None = None
+        self.cancelled = False
+
+    def record_ids(self) -> list[int]:
+        return sorted(self.ids, reverse=True)
+
+    async def record(self, record_id: int) -> CleanRecordDetail:
+        self.calls.append(record_id)
+        if self.gate is not None:
+            try:
+                await self.gate.wait()
+            except asyncio.CancelledError:
+                self.cancelled = True
+                raise
+        if record_id in self.failing:
+            raise TimeoutError("SECRET-TOKEN-1f9d")
+        return CleanRecordDetail(begin=self.begins.get(record_id, record_id))
+
+
+def ids(count: int, first: int = 1) -> list[int]:
+    """``count`` record ids, oldest first."""
+    return [BASE + number for number in range(first, first + count)]
+
+
+async def load(
+    hass: HomeAssistant,
+    source: Any,
+    *,
+    retention: int = 30,
+    duid: str = DUID,
+) -> CleanHistory:
+    history = CleanHistory(hass, duid, source, retention)
+    await history.async_load()
+    return history
+
+
+def listen(history: CleanHistory) -> list[tuple[list[int], bool]]:
+    """Record the ids and the silent flag of every notification."""
+    calls: list[tuple[list[int], bool]] = []
+    history.add_listener(
+        lambda new, silent: calls.append(([e.record_id for e in new], silent))
+    )
+    return calls
+
+
+async def drain(history: CleanHistory, limit: int = 50) -> None:
+    for _ in range(limit):
+        await history.async_fetch_next()
+
+
+def cached(history: CleanHistory) -> list[int]:
+    return [entry.record_id for entry in history.entries()]
+
+
+def stored_ids(hass_storage: dict[str, Any], key: str = KEY) -> list[int]:
+    return [item["id"] for item in hass_storage[key]["data"]["records"]]
+
+
+async def fire_save_delay(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Let the time of any delayed save pass."""
+    freezer.tick(timedelta(seconds=60))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+def test_store_key() -> None:
+    assert history_store_key(DUID) == KEY
+
+
+@pytest.mark.parametrize("listed", [None, []])
+async def test_no_ids_no_request_and_nothing_stored(
+    hass: HomeAssistant, hass_storage: dict[str, Any], listed: list[int] | None
+) -> None:
+    source = FakeRecords()
+    if listed is None:
+        source.record_ids = lambda: []  # the source turns None into no ids
+    history = await load(hass, source)
+    assert await history.async_fetch_next() is None
+    await history.async_stop()
+    assert source.calls == []
+    assert history.records() == []
+    assert KEY not in hass_storage
+
+
+async def test_a_broken_summary_is_treated_as_no_ids(hass: HomeAssistant) -> None:
+    source = FakeRecords()
+
+    def broken() -> list[int]:
+        raise AttributeError("clean_summary")
+
+    source.record_ids = broken
+    history = await load(hass, source)
+    assert await history.async_fetch_next() is None
+    assert source.calls == []
+    await history.async_stop()
+
+
+async def test_one_request_per_call_newest_first_and_cached_ids_skipped(
+    hass: HomeAssistant,
+) -> None:
+    source = FakeRecords(*ids(3))
+    history = await load(hass, source)
+    record = await history.async_fetch_next()
+    assert record == CleanRecordDetail(begin=BASE + 3)
+    assert source.calls == [BASE + 3]
+    await history.async_fetch_next()
+    await history.async_fetch_next()
+    assert await history.async_fetch_next() is None
+    assert source.calls == [BASE + 3, BASE + 2, BASE + 1]
+    assert [r.begin for r in history.records()] == [BASE + 3, BASE + 2, BASE + 1]
+    assert history.get(BASE + 2) == CleanRecordDetail(begin=BASE + 2)
+    assert history.get(BASE + 99) is None
+    assert history.entries()[0] == HistoryEntry(
+        BASE + 3, CleanRecordDetail(begin=BASE + 3)
+    )
+    await history.async_stop()
+
+
+async def test_first_fill_is_silent_and_later_cleans_are_not(
+    hass: HomeAssistant,
+) -> None:
+    source = FakeRecords(*ids(3))
+    history = await load(hass, source)
+    calls = listen(history)
+    await drain(history)
+    assert calls == [([BASE + 3], True), ([BASE + 2], True), ([BASE + 1], True)]
+
+    source.ids.append(BASE + 4)
+    await drain(history)
+    assert calls[3:] == [([BASE + 4], False)]
+    await history.async_stop()
+
+
+async def test_a_clean_finished_during_the_first_fill_is_announced(
+    hass: HomeAssistant,
+) -> None:
+    source = FakeRecords(*ids(3))
+    history = await load(hass, source)  # the backlog is what is listed now
+    calls = listen(history)
+    source.ids.append(BASE + 4)
+    await drain(history)
+    assert calls[0] == ([BASE + 4], False)
+    assert [silent for _, silent in calls[1:]] == [True, True, True]
+    await history.async_stop()
+
+
+async def test_backlog_is_taken_when_the_list_first_appears(
+    hass: HomeAssistant,
+) -> None:
+    source = FakeRecords()
+    history = await load(hass, source)
+    calls = listen(history)
+    source.ids = ids(2)
+    history.async_observe()
+    source.ids.append(BASE + 3)
+    await drain(history)
+    assert calls == [([BASE + 3], False), ([BASE + 2], True), ([BASE + 1], True)]
+    await history.async_stop()
+
+
+async def test_restart_loads_the_cache_and_fetches_only_what_is_missing(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    source = FakeRecords(*ids(4))
+    history = await load(hass, source)
+    await history.async_fetch_next()
+    await history.async_fetch_next()
+    await history.async_stop()  # in the middle of the first fill
+    assert stored_ids(hass_storage) == [BASE + 4, BASE + 3]
+
+    source = FakeRecords(*ids(5))  # a clean finished while we were away
+    history = await load(hass, source)
+    calls = listen(history)
+    assert cached(history) == [BASE + 4, BASE + 3]
+    assert history.get(BASE + 3) == CleanRecordDetail(begin=BASE + 3)
+    await drain(history)
+    assert source.calls == [BASE + 5, BASE + 2, BASE + 1]
+    # The new clean is announced once; the rest of the first fill stays silent.
+    assert calls == [([BASE + 5], False), ([BASE + 2], True), ([BASE + 1], True)]
+    await history.async_stop()
+
+    source = FakeRecords(*ids(5))
+    history = await load(hass, source)
+    calls = listen(history)
+    await drain(history)
+    assert (source.calls, calls) == ([], [])
+    await history.async_stop()
+
+
+async def test_a_cache_without_records_still_counts_as_existing(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    history = await load(hass, FakeRecords(*ids(2)))
+    await history.async_stop()  # nothing was fetched yet
+    assert stored_ids(hass_storage) == []
+
+    history = await load(hass, FakeRecords(*ids(3)))
+    calls = listen(history)
+    await drain(history)
+    assert [silent for _, silent in calls] == [False, True, True]
+    await history.async_stop()
+
+
+async def test_record_whose_begin_differs_is_keyed_by_the_requested_id(
+    hass: HomeAssistant,
+) -> None:
+    source = FakeRecords(BASE)
+    source.begins[BASE] = BASE + 2
+    history = await load(hass, source)
+    new: list[HistoryEntry] = []
+    history.add_listener(lambda entries, silent: new.extend(entries))
+    await drain(history)
+    assert new == [HistoryEntry(BASE, CleanRecordDetail(begin=BASE + 2))]
+    assert history.get(BASE) == CleanRecordDetail(begin=BASE + 2)
+    assert history.get(BASE + 2) is None
+    await history.async_stop()
+
+    history = await load(hass, source)
+    await drain(history)
+    assert source.calls == [BASE]
+    await history.async_stop()
+
+
+async def test_retention_keeps_the_newest_and_never_refetches_pruned_ids(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    source = FakeRecords(*ids(15))
+    history = await load(hass, source, retention=10)
+    await drain(history)
+    newest = list(reversed(ids(10, first=6)))
+    assert source.calls == newest
+    assert cached(history) == newest
+
+    source.ids.append(BASE + 16)
+    await drain(history)
+    assert source.calls[10:] == [BASE + 16]
+    assert cached(history) == list(reversed(ids(10, first=7)))
+    await history.async_stop()
+    assert stored_ids(hass_storage) == cached(history)
+
+
+async def test_records_the_robot_dropped_still_count_towards_retention(
+    hass: HomeAssistant,
+) -> None:
+    source = FakeRecords(*ids(10, first=11))
+    history = await load(hass, source, retention=10)
+    await drain(history)
+    source.ids = ids(5)  # only older ids are listed now
+    await drain(history)
+    assert len(source.calls) == 10
+    await history.async_stop()
+
+
+async def test_changed_retention_prunes_on_load_and_refills_silently(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    source = FakeRecords(*ids(11))
+    history = await load(hass, source)
+    await drain(history)
+    source.ids.append(BASE + 12)
+    await drain(history)  # an announced record
+    await history.async_stop()
+
+    source.ids.extend(ids(10, first=13))
+    history = await load(hass, source, retention=10)
+    assert cached(history) == list(reversed(ids(10, first=3)))
+    await drain(history)
+    await history.async_stop()
+    assert stored_ids(hass_storage) == list(reversed(ids(10, first=13)))
+
+    source.calls.clear()
+    history = await load(hass, source)
+    calls = listen(history)
+    await drain(history)
+    assert source.calls == list(reversed(ids(12)))
+    # Records that were cached before are never announced again.
+    assert [silent for _, silent in calls] == [True] * 12
+    await history.async_stop()
+
+
+async def test_failing_id_is_retried_after_thirty_minutes_three_times(
+    hass: HomeAssistant, clock: SimpleNamespace, caplog: pytest.LogCaptureFixture
+) -> None:
+    source = FakeRecords(*ids(2))
+    source.failing = {BASE + 2}
+    history = await load(hass, source)
+    calls = listen(history)
+    assert await history.async_fetch_next() is None
+    await history.async_fetch_next()  # the next id is not held up
+    assert source.calls == [BASE + 2, BASE + 1]
+    for _ in range(3):
+        clock.now += 1799
+        assert await history.async_fetch_next() is None
+        clock.now += 1
+        await history.async_fetch_next()
+    assert source.calls.count(BASE + 2) == 4  # the first try and three retries
+    clock.now += 100_000
+    await drain(history)
+    assert source.calls.count(BASE + 2) == 4
+    assert calls == [([BASE + 1], True)]
+    assert "Record fetch of ...1234 failed (attempt 4 of 4): TimeoutError" in (
+        caplog.text
+    )
+    assert "SECRET" not in caplog.text
+    assert DUID not in caplog.text
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+    await history.async_stop()
+
+
+async def test_retry_limit_holds_across_reloads_and_success_clears_it(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    source = FakeRecords(BASE)
+    source.failing = {BASE}
+    history = await load(hass, source)
+    await history.async_fetch_next()
+    await history.async_stop()
+
+    history = await load(hass, source)  # as after an options change
+    await history.async_fetch_next()
+    assert source.calls == [BASE]
+    clock.now += 1800
+    source.failing = set()
+    assert await history.async_fetch_next() is not None
+    assert source.calls == [BASE, BASE]
+    assert hass.data[history_module.FAILURES][DUID] == {}
+    await history.async_stop()
+
+
+async def test_the_failed_record_of_the_first_fill_stays_silent(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    source = FakeRecords(BASE)
+    source.failing = {BASE}
+    history = await load(hass, source)
+    calls = listen(history)
+    await history.async_fetch_next()
+    clock.now += 1800
+    source.failing = set()
+    await history.async_fetch_next()
+    assert calls == [([BASE], True)]
+    await history.async_stop()
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        {"version": 1, "data": ["foreign"]},
+        {"version": 1, "data": "text"},
+        {"version": 1, "data": {}},
+        {"version": 1, "data": {"records": {}, "known": []}},
+        {"version": 1, "data": {"records": [], "known": 7}},
+        {"version": 1},
+        {"version": 99, "data": {"records": [], "known": []}},
+        {"version": 0, "data": {"records": [], "known": []}},
+    ],
+)
+async def test_unusable_store_starts_empty(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+    stored: dict[str, Any],
+) -> None:
+    hass_storage[KEY] = {"key": KEY, "minor_version": 1} | stored
+    source = FakeRecords(BASE)
+    history = await load(hass, source)
+    calls = listen(history)
+    assert history.records() == []
+    ours = [r for r in caplog.records if r.name.startswith(PACKAGE)]
+    unreadable = [r for r in ours if "starting empty" in r.getMessage()]
+    assert [r.levelno for r in unreadable] == [logging.DEBUG]
+    assert [r for r in ours if r.levelno >= logging.WARNING] == []
+    await drain(history)
+    assert calls == [([BASE], True)]
+    await history.async_stop()
+    assert stored_ids(hass_storage) == [BASE]
+
+
+async def test_unusable_entries_are_dropped_and_the_rest_is_kept(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    good = {"id": BASE, "record": {"begin": BASE, "new_key": 1}}
+    hass_storage[KEY] = {
+        "key": KEY,
+        "version": 1,
+        "minor_version": 1,
+        "data": {
+            "records": [
+                good,
+                "junk",
+                {"id": "1", "record": {"begin": BASE}},
+                {"id": True, "record": {"begin": BASE}},
+                {"id": BASE + 1},
+                {"id": BASE + 2, "record": {"begin": 0}},
+            ],
+            "known": [BASE, BASE + 1, BASE + 2, "junk", [1], None],
+        },
+    }
+    source = FakeRecords(*ids(3, first=0))
+    history = await load(hass, source)
+    calls = listen(history)
+    assert cached(history) == [BASE]
+    assert "History of ...1234: 5 unusable entries dropped" in caplog.text
+    await drain(history)
+    assert calls == [([BASE + 2], True), ([BASE + 1], True)]
+    await history.async_stop()
+
+
+async def test_changes_are_saved_with_a_delay(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    history = await load(hass, FakeRecords(BASE))
+    await history.async_fetch_next()
+    assert KEY not in hass_storage
+    await fire_save_delay(hass, freezer)
+    assert stored_ids(hass_storage) == [BASE]
+    assert hass_storage[KEY]["data"]["known"] == [BASE]
+    await history.async_stop()
+
+
+async def test_stop_writes_the_pending_save_at_once(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    history = await load(hass, FakeRecords(BASE))
+    await history.async_fetch_next()
+    await history.async_stop()
+    assert stored_ids(hass_storage) == [BASE]
+    del hass_storage[KEY]
+    await history.async_stop()  # again: nothing more is written
+    await fire_save_delay(hass, freezer)
+    assert KEY not in hass_storage
+
+
+async def test_an_unchanged_history_is_not_written_again(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    history = await load(hass, FakeRecords(BASE))
+    await history.async_stop()
+    del hass_storage[KEY]
+    history = await load(hass, FakeRecords())
+    await history.async_stop()
+    assert KEY not in hass_storage
+
+
+async def test_stop_during_a_fetch_leaves_no_task_and_writes_nothing_after(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    source = FakeRecords(*ids(2))
+    history = await load(hass, source)
+    calls = listen(history)
+    source.gate = asyncio.Event()
+    fetch = hass.async_create_task(history.async_fetch_next())
+    waiter = hass.async_create_task(history.async_ensure(BASE + 1))
+    await asyncio.sleep(0)
+    assert source.calls == [BASE + 2]
+
+    await history.async_stop()
+    assert source.cancelled
+    assert await fetch is None
+    assert await waiter is None
+    written = dict(hass_storage[KEY])
+    source.gate.set()
+    await fire_save_delay(hass, freezer)
+    assert hass_storage[KEY] == written
+    assert source.calls == [BASE + 2]
+    assert calls == []
+    assert await history.async_fetch_next() is None
+    assert await history.async_ensure(BASE + 1) is None
+    history.async_observe()
+
+
+async def test_a_request_that_ignores_the_cancellation_is_discarded(
+    hass: HomeAssistant,
+) -> None:
+    source = FakeRecords(BASE)
+
+    async def stubborn(record_id: int) -> CleanRecordDetail:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            pass
+        return CleanRecordDetail(begin=record_id)
+
+    source.record = stubborn
+    history = await load(hass, source)
+    fetch = hass.async_create_task(history.async_fetch_next())
+    await asyncio.sleep(0)
+    await history.async_stop()
+    assert await fetch is None
+    assert history.records() == []
+
+
+async def test_a_cancelled_caller_cancels_its_request_and_counts_no_failure(
+    hass: HomeAssistant,
+) -> None:
+    source = FakeRecords(BASE)
+    source.gate = asyncio.Event()
+    history = await load(hass, source)
+    fetch = hass.async_create_task(history.async_fetch_next())
+    await asyncio.sleep(0)
+    fetch.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await fetch
+    assert source.cancelled
+    source.gate = None
+    assert await history.async_fetch_next() is not None
+    await history.async_stop()
+
+
+async def test_stop_while_loading_writes_nothing(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    gate = asyncio.Event()
+
+    async def slow_load(self: Any) -> None:
+        await gate.wait()
+
+    monkeypatch.setattr(history_module.Store, "async_load", slow_load)
+    source = FakeRecords(BASE)
+    history = CleanHistory(hass, DUID, source, 30)
+    loading = hass.async_create_task(history.async_load())
+    await asyncio.sleep(0)
+    assert await history.async_fetch_next() is None  # not loaded yet
+    assert await history.async_ensure(BASE) is None
+    history.async_observe()
+    await history.async_stop()
+    gate.set()
+    await loading
+    await fire_save_delay(hass, freezer)
+    assert source.calls == []
+    assert KEY not in hass_storage
+
+
+async def test_ensure_reads_the_cache_first_and_fetches_once(
+    hass: HomeAssistant,
+) -> None:
+    source = FakeRecords(*ids(3))
+    history = await load(hass, source)
+    source.gate = asyncio.Event()
+    first = hass.async_create_task(history.async_ensure(BASE + 1))
+    second = hass.async_create_task(history.async_ensure(BASE + 1))
+    await asyncio.sleep(0)
+    assert await history.async_fetch_next() is None  # one request at a time
+    source.gate.set()
+    assert await first == await second == CleanRecordDetail(begin=BASE + 1)
+    assert await history.async_ensure(BASE + 1) == await first
+    assert source.calls == [BASE + 1]
+    await history.async_stop()
+
+
+async def test_ensure_sends_nothing_for_unlisted_or_blocked_ids(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    source = FakeRecords(BASE)
+    source.failing = {BASE}
+    history = await load(hass, source)
+    assert await history.async_ensure(BASE + 77) is None
+    assert source.calls == []
+    assert await history.async_ensure(BASE) is None
+    assert await history.async_ensure(BASE) is None
+    assert source.calls == [BASE]
+    await history.async_stop()
+
+
+async def test_ensure_beyond_retention_returns_the_record_without_keeping_it(
+    hass: HomeAssistant,
+) -> None:
+    source = FakeRecords(*ids(11))
+    history = await load(hass, source, retention=10)
+    await drain(history)
+    calls = listen(history)
+    assert await history.async_ensure(BASE + 1) == CleanRecordDetail(begin=BASE + 1)
+    assert history.get(BASE + 1) is None
+    assert calls == []
+    await history.async_stop()
+
+
+async def test_listeners_can_be_removed_and_a_broken_one_is_contained(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    history = await load(hass, FakeRecords(*ids(2)))
+
+    def broken(new: tuple[HistoryEntry, ...], silent: bool) -> None:
+        raise RuntimeError("listener bug")
+
+    history.add_listener(broken)
+    removed: list[Any] = []
+    remove = history.add_listener(lambda *args: removed.append(args))
+    calls = listen(history)
+    await history.async_fetch_next()
+    remove()
+    remove()
+    await history.async_fetch_next()
+    assert (len(removed), len(calls)) == (1, 2)
+    assert "A clean history listener failed" in caplog.text
+    await history.async_stop()
+
+
+async def test_two_vacuums_are_independent(
+    hass: HomeAssistant, hass_storage: dict[str, Any], clock: SimpleNamespace
+) -> None:
+    one, two = FakeRecords(BASE), FakeRecords(BASE)
+    one.failing = {BASE}
+    first = await load(hass, one, duid="vacuum-one")
+    second = await load(hass, two, duid="vacuum-two")
+    await first.async_fetch_next()
+    assert await second.async_fetch_next() is not None
+    await first.async_stop()
+    await second.async_stop()
+    assert stored_ids(hass_storage, history_store_key("vacuum-one")) == []
+    assert stored_ids(hass_storage, history_store_key("vacuum-two")) == [BASE]

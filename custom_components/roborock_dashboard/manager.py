@@ -25,6 +25,7 @@ from .const import (
 )
 from .parsing import CleanTimeline, CleanTimelineEvent, CleanTimelineEventType
 from .source import CleanDataSource, RawCommandSource
+from .util import short_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -44,17 +45,6 @@ _DOCK_ACTIVITY_STATES = frozenset(
 )
 
 type LiveListener = Callable[[LiveClean, tuple[CleanTimelineEvent, ...]], None]
-
-
-def short_id(duid: str) -> str:
-    """Return a short, non-secret label for a device id.
-
-    Only the last 4 characters of a longer id are shown; an id of 4 characters
-    or fewer is fully masked.
-    """
-    if len(duid) <= 4:
-        return "***"
-    return f"...{duid[-4:]}"
 
 
 def _read(obj: Any, name: str) -> Any:
