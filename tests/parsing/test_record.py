@@ -1,0 +1,283 @@
+import dataclasses
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from roborock import RoborockCleanType, RoborockFinishReason, RoborockStartType
+
+from custom_components.roborock_dashboard.parsing import (
+    CleanRecordDetail,
+    CleanRecordParseError,
+    parse_record_response,
+)
+
+FIXTURE = Path(__file__).parent.parent / "fixtures" / "clean_records.json"
+
+EXTRA_INT_FIELDS = (
+    "cleaned_area",
+    "clean_times",
+    "manual_replenish",
+    "dirty_replenish",
+    "task_id",
+    "extra_time",
+    "sub_source",
+    "wash_time",
+    "clean_mop",
+    "has_omission",
+    "is_replenish",
+)
+
+
+def _fixture(name: str) -> list[dict[str, Any]]:
+    return json.loads(FIXTURE.read_text(encoding="utf-8"))[name]
+
+
+def _unknown(enum: type) -> object:
+    # Older python-roborock releases lack `unknown` on some of these enums.
+    return getattr(enum, "unknown", None)
+
+
+def test_parse_saros_record() -> None:
+    record = parse_record_response(_fixture("saros_zone_routine_second"))
+    assert record == CleanRecordDetail(
+        begin=1_700_000_749,
+        end=1_700_001_028,
+        duration=272,
+        area=2_660_000,
+        error=0,
+        complete=1,
+        start_type=RoborockStartType(101),
+        clean_type=RoborockCleanType(3),
+        finish_reason=RoborockFinishReason(56),
+        dust_collection_status=0,
+        avoid_count=5,
+        wash_count=0,
+        map_flag=0,
+        cleaned_area=3_637_500,
+        manual_replenish=0,
+        dirty_replenish=0,
+        clean_times=2,
+        task_id=0,
+        extra_time=0,
+        sub_source=823,
+    )
+    assert record.area_m2 == 2.7
+    assert record.cleaned_area_m2 == 3.6
+    assert record.finish_reason is not None
+    assert record.finish_reason.value == 56
+    assert record.finish_reason.display_name == "finished_cleaning"
+    assert record.begin_datetime == datetime.fromtimestamp(1_700_000_749, tz=UTC)
+    assert record.end_datetime == datetime.fromtimestamp(1_700_001_028, tz=UTC)
+    assert record.area_ids is None
+    assert record.wash_time is None
+
+
+def test_parse_accepts_a_bare_dict() -> None:
+    response = _fixture("saros_zone_routine_first")
+    assert parse_record_response(response[0]) == parse_record_response(response)
+
+
+def test_empty_dict_gives_an_empty_record() -> None:
+    record = parse_record_response({})
+    assert record == CleanRecordDetail()
+    assert record.area_m2 is None
+    assert record.cleaned_area_m2 is None
+    assert record.begin_datetime is None
+    assert record.end_datetime is None
+
+
+def test_parse_multi_phase_list_merges() -> None:
+    record = parse_record_response(
+        [
+            {
+                "begin": 100,
+                "end": 200,
+                "duration": 90,
+                "area": 1_000_000,
+                "error": 5,
+                "complete": 0,
+                "start_type": 2,
+                "clean_type": 1,
+                "finish_reason": 21,
+                "avoid_count": 1,
+                "cleaned_area": 1_100_000,
+                "clean_times": 1,
+                "area_ids": [1],
+            },
+            {
+                "begin": 300,
+                "end": 400,
+                "duration": 80,
+                "area": 2_000_000,
+                "error": 0,
+                "complete": 1,
+                "start_type": 101,
+                "clean_type": 3,
+                "finish_reason": 56,
+                "avoid_count": 2,
+                "cleaned_area": 2_200_000,
+                "clean_times": 2,
+                "area_ids": [2, 3],
+            },
+        ]
+    )
+    assert record.begin == 100
+    assert record.start_type == RoborockStartType(2)
+    assert record.end == 400
+    assert record.duration == 170
+    assert record.area == 3_000_000
+    assert record.avoid_count == 3
+    # No phase reported it, so it stays unknown instead of becoming 0.
+    assert record.wash_count is None
+    assert record.error == 0
+    assert record.complete == 1
+    assert record.clean_type == RoborockCleanType(3)
+    assert record.finish_reason == RoborockFinishReason(56)
+    assert record.cleaned_area == 2_200_000
+    assert record.clean_times == 2
+    assert record.area_ids == (2, 3)
+
+
+def test_parse_multi_phase_sums_only_reported_values() -> None:
+    record = parse_record_response([{"wash_count": 2, "duration": 5}, {"begin": 9}])
+    assert record.wash_count == 2
+    assert record.duration == 5
+    assert record.begin is None
+    assert record.start_type is None
+
+
+@pytest.mark.parametrize(
+    "response",
+    [[1, 2, 3, 4, 0, 1], [[1, 2, 3, 4, 0, 1]]],
+    ids=["flat", "wrapped"],
+)
+def test_parse_legacy_list(response: list[Any]) -> None:
+    assert parse_record_response(response) == CleanRecordDetail(
+        begin=1, end=2, duration=3, area=4
+    )
+
+
+def test_parse_short_legacy_list_and_bad_items() -> None:
+    assert parse_record_response([1, "x"]) == CleanRecordDetail(begin=1)
+
+
+def test_unknown_enum_values_do_not_raise(caplog: pytest.LogCaptureFixture) -> None:
+    record = parse_record_response(
+        [
+            {
+                "begin": 1,
+                "start_type": 987_654,
+                "clean_type": 987_654,
+                "finish_reason": 987_654,
+                "something_new": {"nested": True},
+                "general_info": "x",
+            }
+        ]
+    )
+    assert record.begin == 1
+    assert record.start_type == _unknown(RoborockStartType)
+    assert record.clean_type == _unknown(RoborockCleanType)
+    assert record.finish_reason == _unknown(RoborockFinishReason)
+    assert "987654" not in caplog.text
+
+
+@pytest.mark.parametrize("value", ["12", 1.5, [], {}, None])
+def test_wrong_value_types_become_none_without_logging(
+    value: object, caplog: pytest.LogCaptureFixture
+) -> None:
+    raw = {
+        field.name: value
+        for field in dataclasses.fields(CleanRecordDetail)
+        if field.name != "area_ids"
+    }
+    assert parse_record_response(raw) == CleanRecordDetail()
+    assert not caplog.records
+
+
+def test_extra_fields_accept_ints_and_flags() -> None:
+    record = parse_record_response(
+        {name: index for index, name in enumerate(EXTRA_INT_FIELDS)}
+    )
+    for index, name in enumerate(EXTRA_INT_FIELDS):
+        assert getattr(record, name) == index, name
+    flags = parse_record_response({"has_omission": True, "is_replenish": False})
+    assert type(flags.has_omission) is int
+    assert (flags.has_omission, flags.is_replenish) == (1, 0)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ([16, 17], (16, 17)),
+        ([], ()),
+        ([16, "x", None, 17], (16, 17)),
+        ("16", None),
+        (16, None),
+        (None, None),
+    ],
+)
+def test_area_ids(value: object, expected: tuple[int, ...] | None) -> None:
+    assert parse_record_response({"area_ids": value}).area_ids == expected
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        [],
+        [[]],
+        [{"begin": 1}, 2],
+        [1, {"begin": 1}],
+        ["SECRET", "SECRET"],
+        [None, 2],
+        "SECRET",
+        None,
+        5,
+        ["SECRET"],
+    ],
+)
+def test_invalid_responses_raise(response: object) -> None:
+    with pytest.raises(CleanRecordParseError) as err:
+        parse_record_response(response)
+    assert "SECRET" not in str(err.value)
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        _fixture("saros_zone_routine_first"),
+        {"area_ids": [1, 2], "has_omission": 1},
+        {"area_ids": [], "finish_reason": 987_654},
+        {},
+    ],
+    ids=["saros", "areas", "unknown-enum", "empty"],
+)
+def test_round_trip_to_dict_from_dict(response: object) -> None:
+    record = parse_record_response(response)
+    stored = json.loads(json.dumps(record.to_dict()))
+    assert stored == record.to_dict()
+    assert CleanRecordDetail.from_dict(stored) == record
+
+
+def test_to_dict_holds_plain_values() -> None:
+    data = parse_record_response(
+        {"begin": 1, "finish_reason": 56, "area_ids": [4]}
+    ).to_dict()
+    assert set(data) == {f.name for f in dataclasses.fields(CleanRecordDetail)}
+    assert type(data["finish_reason"]) is int
+    assert data["finish_reason"] == 56
+    assert data["area_ids"] == [4]
+    assert data["end"] is None
+
+
+def test_from_dict_ignores_unknown_keys() -> None:
+    assert CleanRecordDetail.from_dict(
+        {"begin": 1, "added_later": "x"}
+    ) == CleanRecordDetail(begin=1)
+
+
+@pytest.mark.parametrize("data", [None, "x", [], [{"begin": 1}], 3])
+def test_from_dict_rejects_non_objects(data: object) -> None:
+    with pytest.raises(CleanRecordParseError):
+        CleanRecordDetail.from_dict(data)

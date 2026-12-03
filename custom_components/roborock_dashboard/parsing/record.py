@@ -1,0 +1,185 @@
+"""Model and parser for `get_clean_record` responses.
+
+The core fields follow python-roborock's `CleanRecordConverter` (as of 7.26.1).
+They are mirrored here, not reused: older releases merge multi-phase cleans
+differently, and the library logs rejected values and unknown codes. Never logs
+or echoes payloads.
+"""
+
+from dataclasses import asdict, dataclass, fields
+from datetime import UTC, datetime
+from enum import IntEnum
+
+from roborock import RoborockCleanType, RoborockFinishReason, RoborockStartType
+
+
+class CleanRecordParseError(Exception):
+    """The response does not have the expected shape.
+
+    The message describes the shape, never the payload itself.
+    """
+
+
+@dataclass(frozen=True)
+class CleanRecordDetail:
+    """One finished clean: the library's `CleanRecord` plus the fields it drops.
+
+    A field is None when the robot did not report it or sent an unusable value.
+    """
+
+    begin: int | None = None
+    end: int | None = None
+    duration: int | None = None
+    area: int | None = None
+    error: int | None = None
+    complete: int | None = None
+    start_type: RoborockStartType | None = None
+    clean_type: RoborockCleanType | None = None
+    finish_reason: RoborockFinishReason | None = None
+    dust_collection_status: int | None = None
+    avoid_count: int | None = None
+    wash_count: int | None = None
+    map_flag: int | None = None
+    cleaned_area: int | None = None
+    clean_times: int | None = None
+    manual_replenish: int | None = None
+    dirty_replenish: int | None = None
+    task_id: int | None = None
+    extra_time: int | None = None
+    sub_source: int | None = None
+    wash_time: int | None = None
+    clean_mop: int | None = None
+    has_omission: int | None = None
+    is_replenish: int | None = None
+    area_ids: tuple[int, ...] | None = None
+
+    @property
+    def area_m2(self) -> float | None:
+        return _square_meters(self.area)
+
+    @property
+    def cleaned_area_m2(self) -> float | None:
+        return _square_meters(self.cleaned_area)
+
+    @property
+    def begin_datetime(self) -> datetime | None:
+        return _utc(self.begin)
+
+    @property
+    def end_datetime(self) -> datetime | None:
+        return _utc(self.end)
+
+    def to_dict(self) -> dict[str, object]:
+        """Return a JSON-serializable dict, for the Store."""
+        data = asdict(self)
+        for name in _ENUM_FIELDS:
+            if data[name] is not None:
+                data[name] = data[name].value
+        if self.area_ids is not None:
+            data["area_ids"] = list(self.area_ids)
+        return data
+
+    @classmethod
+    def from_dict(cls, data: object) -> "CleanRecordDetail":
+        """Build a record from one record object, stored or sent by the robot.
+
+        Unknown keys are ignored and unusable values become None.
+        """
+        if not isinstance(data, dict):
+            raise CleanRecordParseError("record is not an object")
+        values: dict[str, object] = {}
+        for field in fields(cls):
+            raw = data.get(field.name)
+            if field.name in _ENUM_FIELDS:
+                values[field.name] = _enum(_ENUM_FIELDS[field.name], raw)
+            elif field.name == "area_ids":
+                values[field.name] = _int_tuple(raw)
+            else:
+                values[field.name] = _int(raw)
+        return cls(**values)
+
+
+_ENUM_FIELDS: dict[str, type[IntEnum]] = {
+    "start_type": RoborockStartType,
+    "clean_type": RoborockCleanType,
+    "finish_reason": RoborockFinishReason,
+}
+# Reported per phase of a multi-phase clean, so they add up.
+_SUMMED_FIELDS = ("duration", "area", "avoid_count", "wash_count")
+# Reported by the first phase for the whole clean.
+_FIRST_PHASE_FIELDS = ("begin", "start_type")
+_LEGACY_FIELDS = ("begin", "end", "duration", "area")
+
+
+def _int(value: object) -> int | None:
+    # Flags may arrive as booleans; they are stored as 0 or 1.
+    return int(value) if isinstance(value, int) else None
+
+
+def _int_tuple(value: object) -> tuple[int, ...] | None:
+    if not isinstance(value, list):
+        return None
+    return tuple(item for item in map(_int, value) if item is not None)
+
+
+def _enum(enum: type[IntEnum], value: object) -> IntEnum | None:
+    code = _int(value)
+    if code is None:
+        return None
+    if any(member.value == code for member in enum):
+        return enum(code)
+    # Calling the enum with an unlisted code would log a warning, and releases
+    # without an `unknown` member would answer with an unrelated one.
+    return getattr(enum, "unknown", None)
+
+
+def _square_meters(area: int | None) -> float | None:
+    return None if area is None else round(area / 1_000_000, 1)
+
+
+def _utc(timestamp: int | None) -> datetime | None:
+    # Like the library, 0 means "no time".
+    return datetime.fromtimestamp(timestamp, tz=UTC) if timestamp else None
+
+
+def _merge_phases(phases: list[dict[str, object]]) -> CleanRecordDetail:
+    """Merge the phases of one clean; everything else comes from the last one."""
+    records = [CleanRecordDetail.from_dict(phase) for phase in phases]
+    merged = records[-1].to_dict()
+    first = records[0].to_dict()
+    for name in _FIRST_PHASE_FIELDS:
+        merged[name] = first[name]
+    for name in _SUMMED_FIELDS:
+        reported = [
+            value for record in records if (value := getattr(record, name)) is not None
+        ]
+        merged[name] = sum(reported) if reported else None
+    return CleanRecordDetail.from_dict(merged)
+
+
+def _parse_legacy(values: list[object]) -> CleanRecordDetail:
+    """Parse the old positional format: begin, end, duration, area, ..."""
+    if _int(values[0]) is None:
+        raise CleanRecordParseError("record list does not start with a timestamp")
+    return CleanRecordDetail.from_dict(dict(zip(_LEGACY_FIELDS, values, strict=False)))
+
+
+def parse_record_response(response: object) -> CleanRecordDetail:
+    """Parse a `get_clean_record` response.
+
+    Accepts a record object, a one-item list holding it, a list with one object
+    per phase of the clean, or the legacy list of numbers.
+    """
+    if isinstance(response, list) and len(response) == 1:
+        response = response[0]
+    if isinstance(response, dict):
+        return CleanRecordDetail.from_dict(response)
+    if not isinstance(response, list):
+        raise CleanRecordParseError("response is neither an object nor a list")
+    if not response:
+        raise CleanRecordParseError("response is an empty list")
+    if any(isinstance(item, dict) for item in response):
+        if not all(isinstance(item, dict) for item in response):
+            raise CleanRecordParseError("response mixes record formats")
+        return _merge_phases(response)
+    return _parse_legacy(response)
