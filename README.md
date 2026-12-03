@@ -10,6 +10,7 @@ credentials and never changes anything on your vacuum.
 
 This is an early version. For every vacuum:
 
+- **Clean finished** event entity: fires once for every newly recorded clean.
 - **Clean timeline** event entity: fires for every step the robot reports.
 - **Last clean event** sensor: the type of the latest step.
 - **Live timeline events** sensor: diagnostic count of the steps.
@@ -69,7 +70,7 @@ data to nobody.
 - [Entities](https://github.com/infy1995/roborock-dashboard/blob/main/docs/entities.md):
   attributes, event types, refresh behavior, robot support and options.
 - [Automations](https://github.com/infy1995/roborock-dashboard/blob/main/docs/automations.md):
-  an example built on the clean timeline.
+  examples for finished cleans and the clean timeline.
 - [Dashboard card](https://github.com/infy1995/roborock-dashboard/blob/main/docs/card.md):
   what it shows today and what is planned.
 - [Troubleshooting](https://github.com/infy1995/roborock-dashboard/blob/main/docs/troubleshooting.md):

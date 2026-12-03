@@ -1,12 +1,16 @@
 """The "Clean finished" event entity, fed by the clean history."""
 
 import logging
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.template import Template
 from pytest_homeassistant.common import async_capture_events
 from roborock import RoborockCleanType, RoborockFinishReason, RoborockStartType
 
@@ -285,3 +289,52 @@ async def test_unload_removes_the_history_listener(
     history = manager_of(entry, DUID).history
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert history._listeners == []
+
+
+# --- the dashboard card example of docs/automations.md -------------------------
+
+
+def _card_example() -> dict[str, Any]:
+    page = Path(__file__).parent.parent / "docs" / "automations.md"
+    blocks = re.findall(
+        r"^```yaml\n(.*?)^```", page.read_text(encoding="utf-8"), flags=re.M | re.S
+    )
+    (card,) = [b for b in blocks if b.startswith("type: markdown")]
+    return yaml.safe_load(card)
+
+
+def _render(hass: HomeAssistant) -> str:
+    content = _card_example()["content"].replace(
+        "event.my_vacuum_clean_finished", "event.kitchen_clean_finished"
+    )
+    return Template(content, hass).async_render(parse_result=False)
+
+
+async def test_the_card_example_copes_without_an_event(hass: HomeAssistant) -> None:
+    for state in (None, STATE_UNAVAILABLE, "unknown"):
+        if state is not None:
+            hass.states.async_set("event.kitchen_clean_finished", state)
+        assert _render(hass).strip() == "No finished clean recorded yet."
+
+
+async def test_the_card_example_shows_the_last_clean(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core = make_roborock_entry([_coordinator(DUID)])
+    register_core_device(hass, core, DUID, "Kitchen")
+    entry = await setup_ours(hass)
+    await hass.config.async_set_time_zone("UTC")
+    record = _record(
+        BASE, end=BASE + 1800, duration=1500, area=23_450_000, clean_times=2
+    )
+    await _notify(hass, entry, False, HistoryEntry(BASE, record))
+    text = _render(hass)
+    for part in ("**Completed**", "14.11.2023 22:43", "25 min", "23.4 m²"):
+        assert part in text, part
+
+    # A record the robot sent without details.
+    await _notify(hass, entry, False, _entry(BASE + 1, _record(BASE + 1, 0)))
+    text = _render(hass)
+    assert "**Interrupted**" in text
+    assert text.count("unknown") == 3
+    assert "None" not in text

@@ -1,13 +1,74 @@
 # Automations
 
-The "Clean timeline" event entity is the one to build automations on: its state
-changes for every step the robot reports. See [Entities](entities.md) for all
-event types and attributes.
+Two event entities are the ones to build automations on: "Clean finished"
+changes its state for every newly recorded clean, "Clean timeline" for every step
+the robot reports while it cleans. See [Entities](entities.md) for all event
+types and attributes.
 
-Replace `event.my_vacuum_clean_timeline` with the entity of your vacuum (the id
-is shown for an English system; with another server language, such as Polish, it
-can differ). The live timeline needs a supported robot, see
-[Robot support](entities.md#robot-support).
+Replace `event.my_vacuum_clean_finished` and `event.my_vacuum_clean_timeline`
+with the entities of your vacuum (the ids are shown for an English system; with
+another server language, such as Polish, they can differ). The live timeline
+needs a supported robot, see [Robot support](entities.md#robot-support).
+
+## When a clean has finished
+
+```yaml
+automation:
+  - alias: Robot finished a clean
+    triggers:
+      - trigger: state
+        entity_id: event.my_vacuum_clean_finished
+    conditions:
+      - condition: template
+        value_template: >
+          {{ trigger.from_state is not none
+             and trigger.from_state.state != 'unavailable'
+             and trigger.to_state is not none
+             and trigger.to_state.state != 'unavailable' }}
+    actions:
+      - action: notify.notify
+        data:
+          message: >
+            Clean {{ trigger.to_state.attributes.event_type }}:
+            {{ trigger.to_state.attributes.area_m2 }} m²,
+            {{ (trigger.to_state.attributes.duration_s or 0) // 60 }} minutes.
+```
+
+- The condition skips state changes that are not a new clean: the entity coming
+  back from `unavailable` with its last event after a restart or reload, and the
+  moments when it is added or removed.
+- To react only to one outcome, also require
+  `trigger.to_state.attributes.event_type == 'interrupted'` (or `completed`).
+- The event comes a few minutes after the clean, and cleans caught up on after a
+  downtime arrive newest first; see
+  [Clean finished](entities.md#clean-finished-event-entity).
+
+## Dashboard card for the last finished clean
+
+A built-in Markdown card can show what the "Clean finished" entity last
+reported (add a card, choose "Manual" and paste):
+
+```yaml
+type: markdown
+title: Last finished clean
+content: |
+  {% set clean = 'event.my_vacuum_clean_finished' %}
+  {% if state_attr(clean, 'record_id') is none %}
+  No finished clean recorded yet.
+  {% else %}
+  {% set end = state_attr(clean, 'end') %}
+  {% set seconds = state_attr(clean, 'duration_s') %}
+  {% set area = state_attr(clean, 'area_m2') %}
+  **{{ 'Completed' if is_state_attr(clean, 'event_type', 'completed') else 'Interrupted' }}**
+
+  - Finished: {{ as_timestamp(end) | timestamp_custom('%d.%m.%Y %H:%M') if end else 'unknown' }}
+  - Duration: {{ '%d min' | format(seconds // 60) if seconds is not none else 'unknown' }}
+  - Area: {{ '%s m²' | format(area) if area is not none else 'unknown' }}
+  {% endif %}
+```
+
+It shows the clean of the last event, which after catching up on several cleans
+is the oldest of those (see above).
 
 ## When the robot enters a room
 
