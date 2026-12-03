@@ -232,18 +232,24 @@ async def test_the_first_fill_is_silent_and_a_new_clean_fires_once(
     assert [a["record_id"] for a in _fired(changes, target)] == [BASE + 3]
 
 
-async def test_cleans_caught_up_on_fire_as_they_are_fetched_newest_first(
+async def test_cleans_caught_up_on_fire_in_the_order_they_happened(
     hass: HomeAssistant, make_roborock_entry
 ) -> None:
     coordinator = _robot(BASE + 1)
     _, _, target = await _setup(hass, make_roborock_entry, coordinator)
     await _poll(hass, coordinator)
     changes = async_capture_events(hass, EVENT_STATE_CHANGED)
-    # Two cleans finished since the last read: one record per core update.
-    coordinator.properties_api.clean_summary.records = [BASE + 3, BASE + 2, BASE + 1]
-    await _poll(hass, coordinator, 3)
-    assert [a["record_id"] for a in _fired(changes, target)] == [BASE + 3, BASE + 2]
-    assert hass.states.get(target).attributes["record_id"] == BASE + 2
+    # Three cleans finished since the last read: one record per core update.
+    coordinator.properties_api.clean_summary.records = [
+        BASE + number for number in (4, 3, 2, 1)
+    ]
+    await _poll(hass, coordinator, 4)
+    assert [a["record_id"] for a in _fired(changes, target)] == [
+        BASE + 2,
+        BASE + 3,
+        BASE + 4,
+    ]
+    assert hass.states.get(target).attributes["record_id"] == BASE + 4
 
 
 async def test_a_reload_keeps_the_last_event_and_announces_nothing_again(

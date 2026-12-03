@@ -212,6 +212,60 @@ async def test_a_clean_finished_during_the_first_fill_is_announced(
     await history.async_stop()
 
 
+async def test_cleans_caught_up_on_are_fetched_oldest_first(
+    hass: HomeAssistant,
+) -> None:
+    source = FakeRecords(*ids(1))
+    history = await load(hass, source)
+    await drain(history)
+    await history.async_stop()
+
+    source = FakeRecords(*ids(4))  # three cleans finished while we were away
+    history = await load(hass, source)
+    calls = listen(history)
+    await drain(history)
+    assert source.calls == ids(3, first=2)
+    assert calls == [([record_id], False) for record_id in ids(3, first=2)]
+    await history.async_stop()
+
+
+async def test_new_cleans_go_before_the_backlog_which_stays_newest_first(
+    hass: HomeAssistant,
+) -> None:
+    source = FakeRecords(*ids(3))
+    history = await load(hass, source)
+    calls = listen(history)
+    await history.async_fetch_next()  # the first fill is under way
+    source.ids.extend(ids(2, first=4))
+    await drain(history)
+    assert source.calls == [BASE + 3, BASE + 4, BASE + 5, BASE + 2, BASE + 1]
+    assert [silent for _, silent in calls] == [True, False, False, True, True]
+    await history.async_stop()
+
+
+async def test_a_failing_new_clean_does_not_hold_back_newer_ones(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    source = FakeRecords(*ids(2))
+    history = await load(hass, source)
+    await history.async_fetch_next()  # one of the backlog is still missing
+    calls = listen(history)
+    source.ids.extend(ids(3, first=3))
+    source.failing = {BASE + 3}
+    source.calls.clear()
+    await drain(history)
+    assert source.calls == [BASE + 3, BASE + 4, BASE + 5, BASE + 1]
+    # Once it is due again it is asked first and, arriving late, announced late.
+    clock.now += 1800
+    source.failing = set()
+    await drain(history)
+    assert source.calls[4:] == [BASE + 3]
+    assert [entry for entry in calls if not entry[1]] == [
+        ([record_id], False) for record_id in (BASE + 4, BASE + 5, BASE + 3)
+    ]
+    await history.async_stop()
+
+
 async def test_backlog_is_taken_when_the_list_first_appears(
     hass: HomeAssistant,
 ) -> None:

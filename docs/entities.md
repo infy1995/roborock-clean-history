@@ -55,9 +55,12 @@ When it fires:
   nothing, and neither does a record that was in the history before.
 - A clean that finished while Home Assistant or this integration was not running
   fires when its record is read. Several such cleans are read one per update of
-  the core integration, newest first, so their events arrive newest first, and
-  afterwards the entity shows the oldest of them. Use `begin` or `end` if the
-  order matters.
+  the core integration, oldest first, so their events arrive in the order the
+  cleans happened and afterwards the entity shows the newest.
+- The exception is a record the robot fails to deliver: newer cleans are not
+  held up by it, so when a retry succeeds it fires after them and the entity
+  shows that older clean until the next one. Use `begin` or `end` if the order
+  matters.
 - The entity keeps its last event across restarts and reloads. It is unknown
   until the first new clean.
 - A record that arrives before the entity exists (core has not registered the
@@ -221,7 +224,9 @@ card view lists them yet.
 How the history is filled:
 
 - The robot's list of past cleans comes from the core Roborock integration. Each
-  record the history lacks is asked from the robot, newest first.
+  record the history lacks is asked from the robot: first the new cleans, oldest
+  first, then those of the first fill (and others that are not new), newest
+  first.
 - At most one record is asked per vacuum for every update from the core
   integration, and only while no clean is running and reading after the last
   clean has ended (see [When the timeline is read](#when-the-timeline-is-read)).

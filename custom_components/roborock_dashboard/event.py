@@ -105,8 +105,9 @@ class CleanFinishedEventEntity(DashboardEntity, EventEntity):
     """Fires one event for every clean newly recorded in the history.
 
     The records of one notification fire in the order their cleans began. The
-    history fetches one record per core update, newest first, so cleans it has to
-    catch up on arrive newest first and are not held back to be reordered.
+    history fetches new cleans oldest first, one per core update, so those it has
+    to catch up on fire in the order they happened. Only a record that had to be
+    retried can fire after a newer one.
     """
 
     _attr_event_types = [COMPLETED, INTERRUPTED]

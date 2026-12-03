@@ -80,7 +80,9 @@ class CleanHistory:
 
     Ids come from the robot's list (``source.record_ids()``). Records that were
     listed when the history was first created, or that were cached once before,
-    are announced as silent.
+    are announced as silent. The others are news: they are fetched first, oldest
+    first, so they are announced in the order the cleans happened. The silent
+    ones follow, newest first.
     """
 
     def __init__(
@@ -265,7 +267,7 @@ class CleanHistory:
         return record_id
 
     async def async_fetch_next(self) -> CleanRecordDetail | None:
-        """Fetch the newest missing record, with at most one request.
+        """Fetch the next due record, with at most one request.
 
         Does nothing while another request of this history is in flight.
         """
@@ -360,8 +362,15 @@ class CleanHistory:
         return sorted({*listed, *self._records}, reverse=True)[: self.retention]
 
     def _pending(self) -> list[int]:
-        """Return the missing ids that will still be requested."""
-        return [i for i in self._missing(self._listed()) if not self._given_up(i)]
+        """Return the missing ids that will still be requested, in request order.
+
+        First those to be announced, oldest first, then the silent ones, newest
+        first.
+        """
+        missing = [i for i in self._missing(self._listed()) if not self._given_up(i)]
+        known = self._known or set()
+        news = [i for i in reversed(missing) if i not in known]
+        return news + [i for i in missing if i in known]
 
     def _next_missing(self) -> int | None:
         return next((i for i in self._pending() if not self._blocked(i)), None)

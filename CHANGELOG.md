@@ -14,9 +14,9 @@ changes bump the minor version.
 - "Clean finished" event entity for every vacuum: fires once for each newly
   recorded clean, as `completed` or `interrupted`, with its times, duration,
   area, passes, start type, clean type, finish reason and error code. Cleans the
-  robot already listed when the history was created fire nothing. The
-  automations page has a notification example and a Markdown card showing the
-  last finished clean.
+  robot already listed when the history was created fire nothing; cleans caught
+  up on after a downtime are reported oldest first. The automations page has a
+  notification example and a Markdown card showing the last finished clean.
 - Clean history: the integration now keeps the records of finished cleans of
   every vacuum in Home Assistant, including details such as the number of passes
   and the area covered with repeats. It collects them gently, one record per

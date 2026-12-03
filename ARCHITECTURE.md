@@ -89,10 +89,11 @@ and ids cached before.
 
 The "Clean finished" entity is such a listener: it fires nothing for silent
 records and otherwise one event per record, in `begin` order within a
-notification. Notifications themselves come in fetch order (one record each,
-newest first) and are not reordered. The history is loaded before the entity is
-added, and Home Assistant restores the entity's last event. No websocket command
-reads the history yet.
+notification. Notifications themselves come in fetch order, one record each: the
+history requests the ids to be announced first, oldest first, and then the
+silent ones, newest first, skipping an id that waits for its retry. The history
+is loaded before the entity is added, and Home Assistant restores the entity's
+last event. No websocket command reads the history yet.
 
 ## History storage
 

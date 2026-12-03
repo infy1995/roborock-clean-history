@@ -39,8 +39,8 @@ automation:
   moments when it is added or removed.
 - To react only to one outcome, also require
   `trigger.to_state.attributes.event_type == 'interrupted'` (or `completed`).
-- The event comes a few minutes after the clean, and cleans caught up on after a
-  downtime arrive newest first; see
+- The event comes a few minutes after the clean. Cleans caught up on after a
+  downtime arrive one by one, oldest first; see
   [Clean finished](entities.md#clean-finished-event-entity).
 
 ## Dashboard card for the last finished clean
@@ -67,8 +67,9 @@ content: |
   {% endif %}
 ```
 
-It shows the clean of the last event, which after catching up on several cleans
-is the oldest of those (see above).
+It shows the clean of the last event: normally the newest one, except after a
+record that could only be read on a retry (see
+[Clean finished](entities.md#clean-finished-event-entity)).
 
 ## When the robot enters a room
 
