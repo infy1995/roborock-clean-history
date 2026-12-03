@@ -45,6 +45,8 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `History of ...ABCD: first fill finished, 20 cached` | No record of the silent backlog is left to fetch. |
 | `History of ...ABCD: 2 records beyond the retention of 30 pruned` | The oldest records were dropped from the history. |
 | `History of ...ABCD: writing 20 records` | The history is being saved. |
+| `Clean finished of ...ABCD: record <id> fired as completed` | The [Clean finished](entities.md#clean-finished-event-entity) entity fired for a new clean (`completed` or `interrupted`). |
+| `Clean finished of ...ABCD: record <id> is not news (silent); no event` | The record belongs to the first fill or was cached before, so no event. |
 | `History of ...ABCD stopped (<what happened to its file>)`, `Deleted the history store <file name>` | The history was closed (`changes written`, `nothing to write` or `the stored file is kept`), or deleted with the integration. |
 | `History of ...ABCD unreadable (<error type>); starting empty` | The stored content was not a history; it is replaced and filled again. |
 | `History of ...ABCD unreadable (<error type>); the file is kept and nothing is saved in this run` | The file could not be read (read error or another version) and is left as it is. |
@@ -66,7 +68,12 @@ one configuration of Roborock Dashboard is possible.
 and that the vacuum uses the Roborock V1 protocol. The entities are on the
 vacuum's device page; "Live timeline events" is listed under diagnostics.
 
-**The entities stay empty.** Look at the `supports_live` attribute of the "Last
+**No "Clean finished" event after a clean.** It comes only once the record was
+read, a few minutes after the clean. Look for the `History of` and
+`Clean finished of` lines: `fetch waits` names what holds the request back, and
+`silent` marks a clean that is not news.
+
+**The timeline entities stay empty.** Look at the `supports_live` attribute of the "Last
 clean event" sensor. If it is false, the robot does not report the "clean
 timeline" feature (see [Robot support](entities.md#robot-support)), and no
 refresh lines appear in the log. If it is true, note that the entities fill only

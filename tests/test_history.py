@@ -212,6 +212,60 @@ async def test_a_clean_finished_during_the_first_fill_is_announced(
     await history.async_stop()
 
 
+async def test_cleans_caught_up_on_are_fetched_oldest_first(
+    hass: HomeAssistant,
+) -> None:
+    source = FakeRecords(*ids(1))
+    history = await load(hass, source)
+    await drain(history)
+    await history.async_stop()
+
+    source = FakeRecords(*ids(4))  # three cleans finished while we were away
+    history = await load(hass, source)
+    calls = listen(history)
+    await drain(history)
+    assert source.calls == ids(3, first=2)
+    assert calls == [([record_id], False) for record_id in ids(3, first=2)]
+    await history.async_stop()
+
+
+async def test_new_cleans_go_before_the_backlog_which_stays_newest_first(
+    hass: HomeAssistant,
+) -> None:
+    source = FakeRecords(*ids(3))
+    history = await load(hass, source)
+    calls = listen(history)
+    await history.async_fetch_next()  # the first fill is under way
+    source.ids.extend(ids(2, first=4))
+    await drain(history)
+    assert source.calls == [BASE + 3, BASE + 4, BASE + 5, BASE + 2, BASE + 1]
+    assert [silent for _, silent in calls] == [True, False, False, True, True]
+    await history.async_stop()
+
+
+async def test_a_failing_new_clean_does_not_hold_back_newer_ones(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    source = FakeRecords(*ids(2))
+    history = await load(hass, source)
+    await history.async_fetch_next()  # one of the backlog is still missing
+    calls = listen(history)
+    source.ids.extend(ids(3, first=3))
+    source.failing = {BASE + 3}
+    source.calls.clear()
+    await drain(history)
+    assert source.calls == [BASE + 3, BASE + 4, BASE + 5, BASE + 1]
+    # Once it is due again it is asked first and, arriving late, announced late.
+    clock.now += 1800
+    source.failing = set()
+    await drain(history)
+    assert source.calls[4:] == [BASE + 3]
+    assert [entry for entry in calls if not entry[1]] == [
+        ([record_id], False) for record_id in (BASE + 4, BASE + 5, BASE + 3)
+    ]
+    await history.async_stop()
+
+
 async def test_backlog_is_taken_when_the_list_first_appears(
     hass: HomeAssistant,
 ) -> None:
@@ -574,16 +628,75 @@ async def test_stop_writes_the_pending_save_at_once(
     assert KEY not in hass_storage
 
 
-async def test_stop_writes_nothing_when_nothing_changed(
+async def test_stop_writes_again_after_a_delayed_write(
     hass: HomeAssistant,
     hass_storage: dict[str, Any],
     freezer: FrozenDateTimeFactory,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
     history = await load(hass, FakeRecords(BASE))
     await history.async_fetch_next()
-    await fire_save_delay(hass, freezer)  # written by the delayed save
+    await fire_save_delay(hass, freezer)  # handed to the store
     del hass_storage[KEY]
+    # The store may still be writing it; only a save of our own can tell.
+    await history.async_stop()
+    assert stored_ids(hass_storage) == [BASE]
+    del hass_storage[KEY]
+    await history.async_stop()
+    assert KEY not in hass_storage
+
+
+async def test_stop_waits_for_a_delayed_write_in_progress(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = FakeRecords(BASE)
+    history = await load(hass, source)
+    await history.async_fetch_next()
+    await fire_save_delay(hass, freezer)
+    source.ids.append(BASE + 1)
+    await history.async_fetch_next()  # a new clean, announced
+
+    write = history_module.Store._async_write_data
+    writing, finish = asyncio.Event(), asyncio.Event()
+
+    async def slow_write(store: Any, *args: Any) -> None:
+        # Like the real store: the data is taken first, the file is written later.
+        data = args[-1]
+        if "data_func" in data:
+            data["data"] = data.pop("data_func")()
+        writing.set()
+        await finish.wait()
+        await write(store, *args)
+
+    monkeypatch.setattr(history_module.Store, "_async_write_data", slow_write)
+    freezer.tick(timedelta(seconds=60))
+    async_fire_time_changed(hass)
+    await writing.wait()
+    assert stored_ids(hass_storage) == [BASE]  # the old file
+
+    stopping = hass.async_create_task(history.async_stop())
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert not stopping.done()  # or a reload would load the old file
+    finish.set()
+    await stopping
+    assert stored_ids(hass_storage) == [BASE + 1, BASE]
+
+    history = await load(hass, source)
+    calls = listen(history)
+    await drain(history)
+    assert calls == []
+    await history.async_stop()
+
+
+async def test_stop_writes_nothing_when_nothing_changed(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    history = await load(hass, FakeRecords())
     await history.async_stop()
     assert KEY not in hass_storage
     assert ours(caplog, "stopped (nothing to write)")

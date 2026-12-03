@@ -22,7 +22,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class DashboardEntity(Entity):
-    """An entity on the core device of a vacuum that follows its live listener."""
+    """An entity on the core device of a vacuum, fed by a listener."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
@@ -39,8 +39,21 @@ class DashboardEntity(Entity):
         self.device_entry = device
 
     async def async_added_to_hass(self) -> None:
-        """Listen to the manager until the entity is removed."""
-        self.async_on_remove(self._manager.add_live_listener(self._handle_live))
+        """Listen until the entity is removed."""
+        self.async_on_remove(self._subscribe())
+
+    @abstractmethod
+    @callback
+    def _subscribe(self) -> Callable[[], None]:
+        """Add the entity's listener and return the function that removes it."""
+
+
+class LiveDashboardEntity(DashboardEntity):
+    """An entity that follows the live listener of its vacuum's manager."""
+
+    @callback
+    def _subscribe(self) -> Callable[[], None]:
+        return self._manager.add_live_listener(self._handle_live)
 
     @abstractmethod
     @callback

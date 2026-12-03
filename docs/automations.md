@@ -1,13 +1,82 @@
 # Automations
 
-The "Clean timeline" event entity is the one to build automations on: its state
-changes for every step the robot reports. See [Entities](entities.md) for all
-event types and attributes.
+Two event entities are the ones to build automations on: "Clean finished"
+changes its state for every newly recorded clean, "Clean timeline" for every step
+the robot reports while it cleans. See [Entities](entities.md) for all event
+types and attributes.
 
-Replace `event.my_vacuum_clean_timeline` with the entity of your vacuum (the id
-is shown for an English system; with another server language, such as Polish, it
-can differ). The live timeline needs a supported robot, see
-[Robot support](entities.md#robot-support).
+Replace `event.my_vacuum_clean_finished` and `event.my_vacuum_clean_timeline`
+with the entities of your vacuum (the ids are shown for an English system; with
+another server language, such as Polish, they can differ). The live timeline
+needs a supported robot, see [Robot support](entities.md#robot-support).
+
+## When a clean has finished
+
+```yaml
+automation:
+  - alias: Robot finished a clean
+    triggers:
+      - trigger: state
+        entity_id: event.my_vacuum_clean_finished
+        to: ~
+    conditions:
+      - condition: template
+        value_template: >
+          {{ trigger.from_state is not none
+             and trigger.from_state.state != 'unavailable'
+             and trigger.to_state is not none
+             and trigger.to_state.state != 'unavailable' }}
+    actions:
+      - action: notify.notify
+        data:
+          message: >
+            {% set area = trigger.to_state.attributes.area_m2 %}
+            {% set seconds = trigger.to_state.attributes.duration_s %}
+            Clean {{ trigger.to_state.attributes.event_type }}:
+            {{ '%s m²' | format(area) if area is not none else 'area unknown' }},
+            {{ '%d minutes' | format(seconds // 60) if seconds is not none
+               else 'duration unknown' }}.
+```
+
+- `to: ~` limits the trigger to changes of the state itself. Without it, a change
+  of attributes alone, such as renaming the entity, would send the last clean
+  again.
+- The condition skips state changes that are not a new clean: the entity coming
+  back from `unavailable` with its last event after a restart or reload, and the
+  moments when it is added or removed.
+- To react only to one outcome, also require
+  `trigger.to_state.attributes.event_type == 'interrupted'` (or `completed`).
+- The event comes a few minutes after the clean. Cleans caught up on after a
+  downtime arrive one by one, oldest first; see
+  [Clean finished](entities.md#clean-finished-event-entity).
+
+## Dashboard card for the last finished clean
+
+A built-in Markdown card can show what the "Clean finished" entity last
+reported (add a card, choose "Manual" and paste):
+
+```yaml
+type: markdown
+title: Last finished clean
+content: |
+  {% set clean = 'event.my_vacuum_clean_finished' %}
+  {% if state_attr(clean, 'record_id') is none %}
+  No finished clean recorded yet.
+  {% else %}
+  {% set end = state_attr(clean, 'end') %}
+  {% set seconds = state_attr(clean, 'duration_s') %}
+  {% set area = state_attr(clean, 'area_m2') %}
+  **{{ 'Completed' if is_state_attr(clean, 'event_type', 'completed') else 'Interrupted' }}**
+
+  - Finished: {{ as_timestamp(end) | timestamp_custom('%d.%m.%Y %H:%M') if end else 'unknown' }}
+  - Duration: {{ '%d min' | format(seconds // 60) if seconds is not none else 'unknown' }}
+  - Area: {{ '%s m²' | format(area) if area is not none else 'unknown' }}
+  {% endif %}
+```
+
+It shows the clean of the last event: normally the newest one, except after a
+record that could only be read on a retry (see
+[Clean finished](entities.md#clean-finished-event-entity)).
 
 ## When the robot enters a room
 
@@ -17,6 +86,7 @@ automation:
     triggers:
       - trigger: state
         entity_id: event.my_vacuum_clean_timeline
+        to: ~
     conditions:
       - condition: template
         value_template: >
@@ -34,8 +104,10 @@ automation:
 
 How it works:
 
-- The trigger is a plain state trigger. The event entity changes state for every
-  event, so the trigger fires for each one.
+- The trigger is a state trigger. The event entity changes state for every
+  event, so the trigger fires for each one. `to: ~` leaves out changes of
+  attributes alone, such as renaming the entity, which would otherwise run the
+  automation again for the last step.
 - The condition picks the type. Change `segment_enter` to any other value from
   the [event types](entities.md#event-types).
 - The other lines of the condition skip state changes that are not a new step.

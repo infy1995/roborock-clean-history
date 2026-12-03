@@ -51,6 +51,12 @@ def test_translations_exist_for_entities_in_en_and_pl(name: str) -> None:
     assert set(states) == event_types
     assert all(states.values())
 
+    finished = entity["event"]["clean_finished"]
+    assert finished["name"]
+    states = finished["state_attributes"]["event_type"]["state"]
+    assert set(states) == {"completed", "interrupted"}
+    assert all(states.values())
+
     last_event = entity["sensor"]["last_clean_event"]
     assert last_event["name"]
     assert set(last_event["state"]) == (event_types - {"unknown"}) | {"unknown_event"}
@@ -61,6 +67,12 @@ def test_translations_exist_for_entities_in_en_and_pl(name: str) -> None:
 def test_polish_entity_names() -> None:
     entity = _load(COMPONENT / "translations" / "pl.json")["entity"]
     assert entity["event"]["clean_timeline"]["name"] == "Oś czasu sprzątania"
+    finished = entity["event"]["clean_finished"]
+    assert finished["name"] == "Zakończone sprzątanie"
+    assert finished["state_attributes"]["event_type"]["state"] == {
+        "completed": "Ukończone",
+        "interrupted": "Przerwane",
+    }
     assert (
         entity["sensor"]["last_clean_event"]["name"] == "Ostatnie zdarzenie sprzątania"
     )

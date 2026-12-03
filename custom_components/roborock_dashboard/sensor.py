@@ -16,7 +16,7 @@ from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import DashboardConfigEntry
-from .entity import DashboardEntity, async_add_manager_entities
+from .entity import LiveDashboardEntity, async_add_manager_entities
 from .event import EVENT_TYPES
 from .manager import LiveClean, VacuumManager
 from .parsing import CleanTimelineEvent
@@ -46,7 +46,7 @@ async def async_setup_entry(
     )
 
 
-class _TimelineSensor(DashboardEntity, SensorEntity):
+class _TimelineSensor(LiveDashboardEntity, SensorEntity):
     """A sensor that writes its state only when its value or attributes change."""
 
     def __init__(self, manager: VacuumManager, key: str, device: DeviceEntry) -> None:

@@ -41,6 +41,7 @@ async def test_entities_created_for_each_manager_on_the_core_device(
     registry = er.async_get(hass)
     for duid, device, name in (("a", kitchen, "kitchen"), ("b", upstairs, "upstairs")):
         for domain, key in (
+            ("event", "clean_finished"),
             ("event", "clean_timeline"),
             ("sensor", "last_clean_event"),
             ("sensor", "live_timeline_events"),

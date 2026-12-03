@@ -1,9 +1,10 @@
 # Entities
 
-For every vacuum of the core Roborock integration (Roborock V1 protocol), three
-entities are added to the vacuum's device page. Area, time and battery of a
-clean stay with the entities of the core integration; these show what the robot
-reports step by step. The integration also keeps a
+For every vacuum of the core Roborock integration (Roborock V1 protocol), four
+entities are added to the vacuum's device page. Area, time and battery of the
+current or last clean stay with the entities of the core integration; these show
+what the robot reports step by step, and each clean that finished with its
+record. The integration keeps those records in a
 [clean history](#clean-history). It only reads: it never changes anything on
 your vacuum.
 
@@ -12,12 +13,60 @@ soon as it does.
 
 | Entity | Name | What it is |
 | --- | --- | --- |
+| `event.<vacuum>_clean_finished` | Clean finished | Fires one event for every newly recorded clean. |
 | `event.<vacuum>_clean_timeline` | Clean timeline | Fires one event for every new step of the clean timeline. |
 | `sensor.<vacuum>_last_clean_event` | Last clean event | The type of the latest step. |
 | `sensor.<vacuum>_live_timeline_events` | Live timeline events | Diagnostic: how many steps the timeline holds. |
 
 The entity ids are shown for an English system; with another server language,
 such as Polish, they can differ.
+
+## Clean finished (event entity)
+
+Fires once for every clean newly added to the [clean history](#clean-history).
+The event type is `completed` ("Completed") when the robot's record marks the
+clean as complete, and `interrupted` ("Interrupted") otherwise, also when the
+record does not say. Attributes, taken from the record (empty when the robot did
+not report a value):
+
+| Attribute | Meaning |
+| --- | --- |
+| `record_id` | The id the record was asked for, from the robot's list of past cleans: normally the time the clean began, in seconds since 1970. |
+| `begin` | When the clean began (ISO 8601, UTC). |
+| `end` | When it ended (ISO 8601, UTC). |
+| `duration_s` | Cleaning time in seconds. |
+| `area_m2` | Cleaned area in m². |
+| `cleaned_area_m2` | Area covered including repeats, in m². |
+| `clean_times` | Number of passes. |
+| `start_type` | What started the clean, for example `app`, `button` or `schedule`. |
+| `clean_type` | The kind of clean, for example `all_zone`, `select_zone` or `draw_zone`. |
+| `finish_reason` | Why it ended, for example `finished_cleaning` or `manual_interrupt`. |
+| `error` | The error code of the record; 0 usually means none. |
+
+The names in `start_type`, `clean_type` and `finish_reason` are those of the
+`python-roborock` library; a code it does not know reads `unknown`.
+
+When it fires:
+
+- The record is read only after the clean and after reading the timeline has
+  ended (see [When the timeline is read](#when-the-timeline-is-read)), so expect
+  the event a few minutes after the clean, later if the dock keeps working.
+- The cleans the robot already listed when the history was first created fire
+  nothing, and neither does a record that was in the history before.
+- A clean that finished while Home Assistant or this integration was not running
+  fires when its record is read. Several such cleans are read one per update of
+  the core integration, oldest first, so their events arrive in the order the
+  cleans happened and afterwards the entity shows the newest.
+- The exception is a record the robot fails to deliver: newer cleans are not
+  held up by it, so when a retry succeeds it fires after them and the entity
+  shows that older clean until the next one. Use `begin` or `end` if the order
+  matters.
+- The entity keeps its last event across restarts and reloads. It is unknown
+  until the first new clean.
+- A record that arrives while the entity is not there fires nothing later: while
+  it is disabled, before it exists (core has not registered the vacuum's device
+  yet), or in the short moments while the integration starts, reloads or is
+  unloaded. The record is still kept in the history.
 
 ## Clean timeline (event entity)
 
@@ -145,6 +194,9 @@ shows when the step was read.
 
 ## Between cleans, restarts and limitations
 
+These are about the timeline entities; for finished cleans see
+[Clean finished](#clean-finished-event-entity).
+
 - After a clean the entities keep showing it until the next clean starts. That
   resets the sensors: "Last clean event" becomes unknown and "Live timeline
   events" goes back to 0. The event entity keeps its last event until a new one
@@ -167,13 +219,16 @@ shows when the step was read.
 
 ## Clean history
 
-The integration keeps the records of finished cleans of every vacuum. No entity
-or card view shows them yet.
+The integration keeps the records of finished cleans of every vacuum. The
+[Clean finished](#clean-finished-event-entity) entity announces the new ones; no
+card view lists them yet.
 
 How the history is filled:
 
 - The robot's list of past cleans comes from the core Roborock integration. Each
-  record the history lacks is asked from the robot, newest first.
+  record the history lacks is asked from the robot: first the new cleans, oldest
+  first, then those of the first fill (and others that are not new), newest
+  first.
 - At most one record is asked per vacuum for every update from the core
   integration, and only while no clean is running and reading after the last
   clean has ended (see [When the timeline is read](#when-the-timeline-is-read)).
@@ -186,7 +241,8 @@ How the history is filled:
 - The history tells cleans that are new from those that are not. The ones the
   robot already listed when the history was first created are not new; a clean
   that finishes later is, also if it finished while Home Assistant was not
-  running. Nothing in Home Assistant reacts to this yet.
+  running. Only new ones fire the
+  [Clean finished](#clean-finished-event-entity) event.
 
 How it is stored:
 
@@ -199,8 +255,9 @@ How it is stored:
   says. This can be more than the robot keeps: records the robot has dropped
   stay until newer ones push them out. Lowering the option deletes the oldest
   ones.
-- Changes are written a few seconds after they happen; changes still waiting
-  are written when the integration is unloaded or reloaded.
+- Changes are written a few seconds after they happen. When the integration is
+  unloaded or reloaded, a history that changed since its start is written once
+  more before the unload ends.
 - Removing the integration deletes the histories. Removing a vacuum from the
   core integration does not.
 - A file whose content is not a history is replaced: the history of that vacuum
@@ -217,8 +274,9 @@ How it is stored:
 
 The live timeline needs a robot that reports the "clean timeline" feature
 (feature bit 91). It is verified only on a Roborock Saros 10R. On other robots
-the entities stay empty (`supports_live` is false) and no timeline requests are
-sent; the rest of the integration works as before.
+the timeline entities stay empty (`supports_live` is false) and no timeline
+requests are sent. The clean history and the "Clean finished" entity do not
+depend on that feature.
 
 ## Options
 
