@@ -13,6 +13,9 @@ changes bump the minor version.
 
 - Every pull request now has to add an entry to this changelog, so each release
   lists what changed.
+- The README is shorter; detailed documentation (entities, automations, the
+  card, troubleshooting and the websocket API) moved to the `docs` folder,
+  linked from the README.
 
 ### Fixed
 
