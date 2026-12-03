@@ -19,7 +19,7 @@ features arrive in later versions.
 
 ## Requirements
 
-- Home Assistant 2026.10 or newer.
+- Home Assistant 2026.12 or newer.
 - The core Roborock integration, already set up.
 - A vacuum that uses the Roborock V1 protocol.
 - The live timeline needs a robot with the "clean timeline" feature; it is
@@ -27,22 +27,16 @@ features arrive in later versions.
 
 ## Installation
 
-1. In HACS (or the built-in Marketplace that replaces it from Home Assistant
-   2026.11), add a custom repository: `https://github.com/infy1995/roborock-dashboard`,
+1. In the Marketplace built into Home Assistant (the successor of HACS), add a
+   custom repository: `https://github.com/infy1995/roborock-dashboard`,
    category Integration.
 2. Download Roborock Dashboard.
 3. Restart Home Assistant.
 
-As a shortcut for step 1, use the button for your Home Assistant version. Both
-need [My Home Assistant](https://my.home-assistant.io/) to be configured.
-
-Marketplace (Home Assistant 2026.11 and later):
+As a shortcut for step 1, use this button; it needs
+[My Home Assistant](https://my.home-assistant.io/) to be configured.
 
 [![Open your Home Assistant instance and open a repository inside the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=infy1995&repository=roborock-dashboard&category=integration)
-
-HACS (Home Assistant 2026.10):
-
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=infy1995&repository=roborock-dashboard&category=integration)
 
 Inclusion in the default HACS catalog is not planned yet.
 

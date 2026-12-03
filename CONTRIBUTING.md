@@ -28,6 +28,10 @@ outside the repository; set `REFRESH=1` to rebuild it from the pins, and
 release that the test plugin pins, because the integration runs on core's copy
 of the library.
 
+The minimum Home Assistant version (`homeassistant` in `hacs.json`, repeated in
+the README) follows the current release; there are no workarounds for older
+Home Assistant or `python-roborock` releases.
+
 The tests run against Home Assistant 2026.12 with the `pytest-homeassistant`
 plugin that Home Assistant publishes itself; its version equals the Home
 Assistant version, so bump both together. It replaces

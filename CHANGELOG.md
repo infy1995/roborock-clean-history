@@ -16,6 +16,13 @@ changes bump the minor version.
   passes and the area covered with repeats. Nothing new shows up in Home
   Assistant yet.
 
+### Changed
+
+- Roborock Dashboard now requires Home Assistant 2026.12 or newer.
+  Installations on an older Home Assistant stay on version 0.3.1.
+- The README offers only the Marketplace install button, as every supported
+  Home Assistant version has the Marketplace.
+
 ### Fixed
 
 - No more deprecation warning on Home Assistant 2026.12.
