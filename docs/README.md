@@ -1,0 +1,16 @@
+# Roborock Dashboard documentation
+
+For what the integration is and how to install it, see the
+[project README](../README.md).
+
+- [Entities](entities.md): the entities, their attributes, the event types,
+  when the timeline is read, robot support and the options.
+- [Automations](automations.md): example automations built on the clean
+  timeline.
+- [Dashboard card](card.md): the card as it is today and how it is registered.
+- [Troubleshooting](troubleshooting.md): debug logging, log messages, common
+  checks and how to report a problem.
+- [Websocket API](websocket.md): the commands that serve the live clean to the
+  card.
+
+To work on the project, see [CONTRIBUTING.md](../CONTRIBUTING.md).

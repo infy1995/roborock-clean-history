@@ -1,0 +1,182 @@
+# Entities
+
+For every vacuum of the core Roborock integration (Roborock V1 protocol), three
+entities are added to the vacuum's device page. Area, time and battery of a
+clean stay with the entities of the core integration; these show what the robot
+reports step by step. The integration only reads: it never changes anything on
+your vacuum.
+
+If core has not registered the vacuum's device yet, the entities are added as
+soon as it does.
+
+| Entity | Name | What it is |
+| --- | --- | --- |
+| `event.<vacuum>_clean_timeline` | Clean timeline | Fires one event for every new step of the clean timeline. |
+| `sensor.<vacuum>_last_clean_event` | Last clean event | The type of the latest step. |
+| `sensor.<vacuum>_live_timeline_events` | Live timeline events | Diagnostic: how many steps the timeline holds. |
+
+The entity ids are shown for an English system; with another server language,
+such as Polish, they can differ.
+
+## Clean timeline (event entity)
+
+Each step fires one event with its type (see [Event types](#event-types)) and
+these attributes:
+
+| Attribute | Meaning |
+| --- | --- |
+| `time` | When the step happened, as reported by the robot (ISO 8601, UTC). |
+| `segment_id` | The room (segment) number, if the step names one. |
+| `battery` | Battery level in percent, if the step carries it. |
+| `raw_type` | The type number the robot sent. |
+| `values` | The raw integer fields the robot sent with the step, keyed by field number (see [Raw fields](#raw-fields)). |
+
+## Last clean event (sensor)
+
+The state is the type of the latest step of the timeline. It is unknown while
+the timeline is empty. Attributes:
+
+| Attribute | Meaning |
+| --- | --- |
+| `event_time` | The robot's time of that step. |
+| `segment_id` | The room number of that step, if any. |
+| `battery` | The battery level of that step, if any. |
+| `supports_live` | Whether the robot reports a live clean timeline. |
+| `room_id` | The room being cleaned: the last one entered or started and not yet finished. |
+
+## Live timeline events (sensor)
+
+A diagnostic sensor: the number of steps the timeline holds. It shows 0 while
+the timeline is empty, and is unknown on a robot without a live timeline. Its
+attribute `supports_live` is the same as above.
+
+## Event types
+
+| Type | Name in Home Assistant | Meaning |
+| --- | --- | --- |
+| `clean_start` | Clean start | The clean started. |
+| `state_change` | State change | The robot changed its state (for example cleaning, returning, charging). |
+| `clean_resume` | Clean resume | The clean was started or resumed (observed, meaning not confirmed). |
+| `task_end` | Task end | The clean task ended (observed, meaning not confirmed). |
+| `segment_enter` | Entering room | The robot entered a room. |
+| `segment_clean_start` | Room clean start | The robot started cleaning a room. |
+| `segment_clean_end` | Room clean end | The robot finished a room. |
+| `segment_skipped` | Room skipped | A room was skipped. |
+| `mop_wash_start` | Mop wash start | The mop wash at the dock started. |
+| `mop_wash_end` | Mop wash end | The mop wash at the dock ended. |
+| `dust_collection_start` | Dust collection start | The dock started emptying the dust bin. |
+| `mop_attach` | Mop attached | The mop was attached. |
+| `mop_detach` | Mop removed | The mop was detached. |
+| `error` | Error | The robot reported an error. |
+
+Other types the robot reports have their own names in the event list:
+
+| Type | Name in Home Assistant |
+| --- | --- |
+| `parameter_set` | Parameters set |
+| `parameter_change` | Parameters changed |
+| `dust_collection_check` | Dust collection check |
+| `mop_wash_check` | Mop wash check |
+| `carpet_first` | Carpet first |
+| `carpet_mop_lift` | Mop lifted on carpet |
+| `carpet_chassis_lift` | Chassis lifted on carpet |
+| `will_clean` | Planned cleaning |
+| `return_to_self_clean` | Return to self-clean |
+| `mop_change_end` | Mop change finished |
+| `supplement_clean_start` | Touch-up start |
+| `supplement_clean_end` | Touch-up end |
+| `tidy_up` | Tidying with the arm |
+| `object_move` | Object moved |
+| `unknown` | Unknown |
+
+A type this version does not know appears as `unknown` on the event entity and
+as `unknown_event` ("Unknown event") on the sensor; `raw_type` still holds its
+number.
+
+## Raw fields
+
+The keys of the `values` attribute are field numbers. The ones the integration
+has names for:
+
+| Key | Field |
+| --- | --- |
+| `1` | Battery |
+| `2` | Segment (room) number |
+| `3` | Fan power |
+| `4` | Water level |
+| `5` | Route preference |
+| `6` | Repeat |
+| `7` | Action status |
+| `111`, `112` | Old and new state |
+| `113` | Source of the change |
+| `211` | Source of the parameters |
+| `221`, `222` | Reason of a suction or mop change |
+| `251` | Start type |
+| `252` | Clean type |
+| `311`, `312` | Error code and sub-error code |
+| `422` | Room type |
+| `521`, `531` | Mop wash mode and reason the wash ended |
+| `542` | Reason for emptying the dust bin |
+
+Other keys can appear. Values are passed on as the robot sent them.
+
+## When the timeline is read
+
+- The timeline is read when the core Roborock integration updates the vacuum,
+  while a clean runs. The integration has no timers of its own.
+- Reads are limited by the option "Live refresh interval": at most one per
+  vacuum per interval (give or take a second), plus one right after a clean and
+  one when reading stops. A long timeline can take several requests in one
+  read.
+- After the clean it keeps reading while the dock finishes (emptying, mop
+  handling), until the robot has shown no dock activity (including the way back
+  to the dock) for two minutes, and for 15 minutes after the end of the clean
+  at most. Because this is checked when core updates the vacuum, reading ends at
+  the first update after that.
+- A dock action started on its own, outside a clean, is not read.
+- A failed read keeps the old state.
+- Because the integration follows the core Roborock updates, core keeps polling
+  the vacuum even if all entities of the core integration are disabled.
+
+A step appears in Home Assistant a little after it happened: the `time`
+attribute is the time reported by the robot, while Home Assistant's history
+shows when the step was read.
+
+## Between cleans, restarts and limitations
+
+- After a clean the entities keep showing it until the next clean starts. That
+  resets the sensors: "Last clean event" becomes unknown and "Live timeline
+  events" goes back to 0. The event entity keeps its last event until a new one
+  fires.
+- The timeline is held in memory. After a restart of Home Assistant, or a
+  reload of this integration (for example after changing the options), while no
+  clean runs, "Last clean event" is unknown and "Live timeline events" shows 0
+  until the next clean.
+- If Home Assistant starts in the middle of a clean, the steps already taken
+  are not fired again.
+- If Home Assistant starts after a clean ended but while the dock is still
+  working, nothing is read.
+- The "Clean timeline" entity does not repeat steps when the robot briefly ends
+  and resumes a clean, or still reports the previous clean when the next one
+  starts. This memory does not survive a restart of Home Assistant or of this
+  integration: after one, old steps can be fired once more.
+- A short dock activity between two core updates can go unnoticed, so reading
+  after a clean can end early. Steps already in the timeline are picked up by
+  any later read of the same clean.
+
+## Robot support
+
+The live timeline needs a robot that reports the "clean timeline" feature
+(feature bit 91). It is verified only on a Roborock Saros 10R. On other robots
+the entities stay empty (`supports_live` is false) and no timeline requests are
+sent; the rest of the integration works as before.
+
+## Options
+
+Choose Configure on the integration (Settings > Devices & services > Roborock
+Dashboard). Saving reloads the integration.
+
+| Option | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Cleans to keep per vacuum | 10 to 1000 cleans | 100 | Number of past cleans to keep. It is used by the clean history, coming in a later version, so it has no effect today. |
+| Live refresh interval | 5 to 120 seconds | 15 | Minimum seconds between live clean timeline reads while the vacuum cleans. It also applies while the dock finishes; the exceptions are listed under [When the timeline is read](#when-the-timeline-is-read). |
