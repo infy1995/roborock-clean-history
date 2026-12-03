@@ -1,4 +1,4 @@
-"""Fake core status trait and properties API for the live clean tests."""
+"""Fake core coordinator, status trait and properties API for the live tests."""
 
 from collections.abc import Callable
 from types import SimpleNamespace
@@ -17,7 +17,12 @@ from tests.timeline_helpers import BASE
 
 
 class FakeStatus:
-    """Stands in for core's status trait (state, areas and update listeners)."""
+    """Stands in for core's status trait (state, areas and update listeners).
+
+    Like the library, a poll changes the values without calling the listeners
+    of the trait (only device pushes do), so nothing here ever calls them; they
+    are recorded to check that nobody relies on them.
+    """
 
     def __init__(self, **values: Any) -> None:
         self.state: Any = None
@@ -28,24 +33,44 @@ class FakeStatus:
         for name, value in values.items():
             setattr(self, name, value)
         self.callbacks: list[Callable[[], None]] = []
-        self.unsubscribed = 0
 
     def add_update_listener(self, callback: Callable[[], None]) -> Callable[[], None]:
         self.callbacks.append(callback)
+        return lambda: self.callbacks.remove(callback)
+
+
+class FakeCoordinator:
+    """Stands in for core's coordinator: it notifies its listeners on updates."""
+
+    def __init__(
+        self,
+        properties_api: SimpleNamespace,
+        duid: str = "a",
+        device_info: dict | None = None,
+    ) -> None:
+        self.duid = duid
+        self.device_info = device_info or {}
+        self.properties_api = properties_api
+        self.listeners: list[Callable[[], None]] = []
+        self.unsubscribed = 0
+
+    def async_add_listener(
+        self, update_callback: Callable[[], None], context: Any = None
+    ) -> Callable[[], None]:
+        self.listeners.append(update_callback)
 
         def unsubscribe() -> None:
             self.unsubscribed += 1
-            if callback in self.callbacks:
-                self.callbacks.remove(callback)
+            self.listeners.remove(update_callback)
 
         return unsubscribe
 
-    def update(self, **values: Any) -> None:
-        """Change the status and notify the listeners the way core does."""
+    def poll(self, **values: Any) -> None:
+        """Read new status values and notify the listeners, as a core poll does."""
         for name, value in values.items():
-            setattr(self, name, value)
-        for callback in list(self.callbacks):
-            callback()
+            setattr(self.properties_api.status, name, value)
+        for update_callback in list(self.listeners):
+            update_callback()
 
 
 def make_properties_api(

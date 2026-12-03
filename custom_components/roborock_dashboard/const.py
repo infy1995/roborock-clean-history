@@ -11,6 +11,8 @@ DEFAULT_RETENTION = 100
 DEFAULT_LIVE_INTERVAL = 15
 MIN_LIVE_INTERVAL = 5
 MAX_LIVE_INTERVAL = 120
+# Core polls at about the live interval; an update this much early still counts.
+THROTTLE_SLACK_SECONDS = 1.0
 
 CARD_URL = f"/{DOMAIN}/roborock-dashboard-card.js"
 

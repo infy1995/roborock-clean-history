@@ -46,9 +46,7 @@ KEYS = {
 
 
 def _vacuum(duid: str, status: FakeStatus | None = None) -> Any:
-    vacuum = coordinator(duid)
-    vacuum.properties_api = make_properties_api(status)
-    return vacuum
+    return coordinator(duid, properties_api=make_properties_api(status))
 
 
 def _register_core_vacuum(hass: HomeAssistant, core, duid: str, name: str) -> str:
@@ -286,7 +284,7 @@ async def test_subscribe_receives_status_only_updates(
     core = make_roborock_entry([_vacuum("a", FakeStatus(**IDLE, battery=90))])
     vacuum_id = _register_core_vacuum(hass, core, "a", "Kitchen")
     entry = await setup_ours(hass)
-    status = entry.runtime_data[0].coordinator.properties_api.status
+    vacuum = entry.runtime_data[0].coordinator
     client = await hass_ws_client(hass)
     await client.send_json_auto_id(
         {"type": "roborock_dashboard/subscribe_live", "entity_id": vacuum_id}
@@ -294,7 +292,7 @@ async def test_subscribe_receives_status_only_updates(
     await client.receive_json()  # result
     assert (await client.receive_json())["event"]["battery"] == 90
 
-    status.update(battery=85)
+    vacuum.poll(battery=85)
     update = await client.receive_json()
     assert update["event"]["battery"] == 85
     assert update["event"]["events"] == []

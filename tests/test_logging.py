@@ -210,7 +210,7 @@ async def test_secrets_are_never_logged(
     secret_page = page(0, 2)
     secret_page["events"][0]["e"] = json.dumps({"1": secrets[5], "2": 6})
     api.command.send.side_effect = [secret_page, RoborockException(secrets[5])]
-    api.status.update(**ACTIVE)
+    coordinator.poll(**ACTIVE)
     await hass.async_block_till_done(wait_background_tasks=True)
     manager = entry.runtime_data[0]
     assert len(manager.live.timeline.events) == 2

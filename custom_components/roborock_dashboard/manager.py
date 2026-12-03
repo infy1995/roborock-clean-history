@@ -19,6 +19,7 @@ from .const import (
     DOMAIN,
     MAX_LIVE_INTERVAL,
     MIN_LIVE_INTERVAL,
+    THROTTLE_SLACK_SECONDS,
 )
 from .parsing import CleanTimeline, CleanTimelineEvent, CleanTimelineEventType
 from .source import CleanDataSource, RawCommandSource
@@ -105,7 +106,7 @@ class VacuumManager:
         self.source: CleanDataSource = RawCommandSource(coordinator.properties_api)
         self.live = LiveClean(**self._status_fields())
         self._listeners: list[LiveListener] = []
-        self._unsubscribe_status: Callable[[], None] | None = None
+        self._unsubscribe_updates: Callable[[], None] | None = None
         self._stopped = False
         # The one refresh in flight, if any (a request per vacuum at a time).
         self._task: asyncio.Task[None] | None = None
@@ -168,11 +169,14 @@ class VacuumManager:
         }
 
     async def async_start(self) -> None:
-        """Subscribe to status updates; take the baseline in the background."""
+        """Subscribe to core's updates; take the baseline in the background.
+
+        The coordinator calls its listeners after every poll and for every
+        device push; the status trait itself only reports pushes.
+        """
         if self._stopped:
             return
-        status = self.coordinator.properties_api.status
-        self._unsubscribe_status = status.add_update_listener(self._on_status)
+        self._unsubscribe_updates = self.coordinator.async_add_listener(self._on_update)
         self.live = replace(self.live, **self._status_fields())
         self._was_active = self.live.active
         _LOGGER.debug("Manager for %s started", short_id(self.duid))
@@ -181,8 +185,8 @@ class VacuumManager:
             self._schedule()
 
     @callback
-    def _on_status(self) -> None:
-        """Track the status core just updated (runs on the event loop)."""
+    def _on_update(self) -> None:
+        """Track the status after a core update (runs on the event loop)."""
         if self._stopped:
             return
         try:
@@ -245,7 +249,7 @@ class VacuumManager:
         if (
             not (force or final)
             and self._last_refresh is not None
-            and now - self._last_refresh < self.live_interval
+            and now - self._last_refresh < self.live_interval - THROTTLE_SLACK_SECONDS
         ):
             return None
         self._last_refresh = now
@@ -324,7 +328,7 @@ class VacuumManager:
     async def async_stop(self) -> None:
         """Stop collecting. Safe to call more than once or before the start ends."""
         self._stopped = True
-        unsubscribe, self._unsubscribe_status = self._unsubscribe_status, None
+        unsubscribe, self._unsubscribe_updates = self._unsubscribe_updates, None
         if unsubscribe is not None:
             unsubscribe()
         task = self._task

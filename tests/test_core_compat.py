@@ -4,6 +4,7 @@ import importlib
 import inspect
 
 import pytest
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 coordinator_module = pytest.importorskip(
     "homeassistant.components.roborock.coordinator"
@@ -23,3 +24,11 @@ def test_core_still_announces_new_coordinators_by_dispatcher_signal() -> None:
     # this signal; the integration attaches to vacuums through it.
     package = importlib.import_module("homeassistant.components.roborock")
     assert "roborock_coordinator_added_" in inspect.getsource(package)
+
+
+def test_core_v1_coordinator_notifies_listeners_on_polls_and_pushes() -> None:
+    # The live timeline is triggered by ``async_add_listener``: Home Assistant's
+    # coordinator calls it after every poll, and core feeds device pushes into it.
+    coordinator = coordinator_module.RoborockDataUpdateCoordinator
+    assert issubclass(coordinator, DataUpdateCoordinator)
+    assert "async_set_updated_data" in inspect.getsource(coordinator)
