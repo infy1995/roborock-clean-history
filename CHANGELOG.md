@@ -13,9 +13,11 @@ changes bump the minor version.
 
 - Groundwork for the cleaning history: the integration can now understand the
   full record of a finished clean, including details such as the number of
-  passes and the area covered with repeats. It can also tell which past cleans
-  the robot still keeps and ask the robot for the record of any one of them.
-  Nothing does so yet, so nothing new shows up in Home Assistant.
+  passes and the area covered with repeats. Nothing new shows up in Home
+  Assistant yet.
+- Groundwork for reading clean records: the integration can now tell which past
+  cleans the robot still keeps and ask the robot for the record of any one of
+  them. Nothing does so on its own yet, so your vacuum receives no new requests.
 
 ### Changed
 
