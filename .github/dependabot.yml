@@ -23,7 +23,7 @@ updates:
       python:
         update-types: [minor, patch]
     ignore:
-      # python-roborock is pinned together with pytest-homeassistant-custom-component:
+      # python-roborock is pinned together with pytest-homeassistant:
       # it must match the version the pinned Home Assistant release requires in its
       # roborock manifest, because the integration runs on core's copy of the
       # library. Bump both by hand when moving to a new Home Assistant release.

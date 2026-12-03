@@ -2,7 +2,7 @@
 
 ## Development flow
 
-Python tests (Python 3.14):
+Python tests (Python 3.14.2 or newer 3.14):
 
 ```bash
 python -m venv .venv
@@ -21,16 +21,18 @@ cd card && npm ci && npm test && npm run build
 tests are supported on Linux and macOS, so on Windows use WSL.
 `scripts/wsl_test.sh` and `scripts/wsl_card.sh` are the maintainer's WSL
 shortcuts for the same commands (a virtual environment and build directory
-outside the repository; set `REFRESH=1` to reinstall the pins, and
+outside the repository; set `REFRESH=1` to rebuild it from the pins, and
 `PYTHON_VERSION` to override the interpreter); they are not required.
 
 `python-roborock` is pinned to the version required by the Home Assistant
 release that the test plugin pins, because the integration runs on core's copy
 of the library.
 
-The test environment uses Python 3.14 (the latest
-`pytest-homeassistant-custom-component` release installs and runs on it, so no
-older interpreter had to be pinned).
+The tests run against Home Assistant 2026.12 with the `pytest-homeassistant`
+plugin that Home Assistant publishes itself; its version equals the Home
+Assistant version, so bump both together. It replaces
+`pytest-homeassistant-custom-component`, which has no release for Home
+Assistant 2026.11 or newer. Do not install both, as their fixtures overlap.
 
 The card bundle is not committed; run `npm run verify` in `card/` (or
 `scripts/wsl_card.sh`) to lint, test (100% coverage) and build it before

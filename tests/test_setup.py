@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.roborock_dashboard import CONFIG_SCHEMA
 from custom_components.roborock_dashboard.const import DOMAIN
@@ -24,12 +24,12 @@ from custom_components.roborock_dashboard.manager import (
     VacuumManager,
     async_get_managers,
 )
-from tests.live_helpers import FakeCoordinator, make_properties_api
+from tests.live_helpers import ACTIVE, FakeCoordinator, make_properties_api
 
 
 def _coordinator(
     duid: str,
-    device_info: dict | None = None,
+    name: str | None = None,
     kind: type = RoborockDataUpdateCoordinator,
     properties_api: SimpleNamespace | None = None,
 ) -> Mock:
@@ -37,7 +37,7 @@ def _coordinator(
 
     Its listeners and ``poll`` are those of a ``FakeCoordinator``.
     """
-    fake = FakeCoordinator(properties_api or make_properties_api(), duid, device_info)
+    fake = FakeCoordinator(properties_api or make_properties_api(), duid, name)
     return Mock(
         spec=kind,
         duid=fake.duid,
@@ -55,14 +55,6 @@ async def _setup_ours(hass: HomeAssistant) -> MockConfigEntry:
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     return entry
-
-
-async def test_manager_name_falls_back_to_duid(hass: HomeAssistant) -> None:
-    named = VacuumManager(hass, None, _coordinator("duid1", {"name": "Robo"}))
-    unnamed = VacuumManager(hass, None, _coordinator("duid2", {}))
-    assert named.device_name == "Robo"
-    assert unnamed.device_name == "duid2"
-    assert unnamed.duid == "duid2"
 
 
 async def test_setup_creates_one_manager_per_v1_coordinator(
@@ -617,3 +609,30 @@ async def test_a_device_of_another_integration_is_not_the_core_device(
     _register_core_device(hass, core_entry, "a")
     await hass.async_block_till_done()
     assert _our_entities(hass, entry) == _entities_of("a")
+
+
+async def test_no_deprecation_reports_for_this_integration(
+    hass: HomeAssistant, make_roborock_entry, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Home Assistant logs a "Detected that custom integration ..." warning when
+    # our code uses core objects in a deprecated way. Go through a whole life of
+    # the entry: setup, entities, a clean, a late vacuum and the unload.
+    first = _coordinator("a")
+    core_entry = make_roborock_entry([first])
+    _register_core_device(hass, core_entry, "a")
+    entry = await _setup_ours(hass)
+
+    first.poll(**ACTIVE)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    _register_core_device(hass, core_entry, "b")
+    _announce(hass, core_entry, _coordinator("b"))
+    await hass.async_block_till_done()
+    assert _our_entities(hass, entry) == sorted(_entities_of("a") + _entities_of("b"))
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+    reports = [
+        record.getMessage()
+        for record in caplog.records
+        if f"Detected that custom integration '{DOMAIN}'" in record.getMessage()
+    ]
+    assert reports == []

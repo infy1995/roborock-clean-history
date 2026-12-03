@@ -8,7 +8,7 @@ from homeassistant.components.roborock.coordinator import (
 )
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 from roborock.exceptions import RoborockException
 
 import custom_components.roborock_dashboard.card as card_module
@@ -194,7 +194,7 @@ async def test_secrets_are_never_logged(
         "home-id-424242",
         "LIVE-SECRET-9a7c",
     ]
-    coordinator = _coordinator(secrets[2], device_info={"name": secrets[3]})
+    coordinator = _coordinator(secrets[2], name=secrets[3])
     core = make_roborock_entry([coordinator])
     hass.config_entries.async_update_entry(
         core,
