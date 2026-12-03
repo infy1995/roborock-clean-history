@@ -8,8 +8,10 @@ from unittest.mock import AsyncMock
 import pytest
 
 from custom_components.roborock_dashboard.parsing import (
+    CleanRecordParseError,
     CleanTimeline,
     CleanTimelineParseError,
+    parse_record_response,
 )
 from custom_components.roborock_dashboard.source import (
     CleanDataSource,
@@ -20,6 +22,7 @@ from tests.contract import assert_live_timeline_contract
 from tests.timeline_helpers import BASE, page, stored
 
 FIXTURE = Path(__file__).parent / "fixtures" / "live_timeline_page.json"
+RECORDS = Path(__file__).parent / "fixtures" / "clean_records.json"
 
 
 def make_api(
@@ -36,6 +39,15 @@ def make_api(
 def make_source(pages: list[dict[str, Any]]) -> RawCommandSource:
     api, _ = make_api(pages, is_clean_time_line_supported=True)
     return RawCommandSource(api)
+
+
+def make_record_api(
+    ids: object = None, responses: list[object] | None = None
+) -> tuple[SimpleNamespace, AsyncMock]:
+    # Records need no feature flag, so the robot here reports none.
+    api, send = make_api(responses or [])
+    api.clean_summary = SimpleNamespace(records=ids)
+    return api, send
 
 
 def test_unsupported_error_is_a_plain_exception() -> None:
@@ -239,3 +251,69 @@ async def test_send_exception_propagates() -> None:
 
 async def test_contract_for_raw_source() -> None:
     await assert_live_timeline_contract(make_source)
+
+
+def test_protocol_declares_the_record_members() -> None:
+    assert callable(CleanDataSource.record_ids)
+    assert callable(CleanDataSource.record)
+
+
+@pytest.mark.parametrize(
+    ("records", "expected"),
+    [
+        (None, []),
+        ([], []),
+        ([BASE, BASE + 20, BASE + 10], [BASE + 20, BASE + 10, BASE]),
+        ([BASE, BASE + 10, BASE], [BASE + 10, BASE]),
+        ([str(BASE + 30), BASE, None, 1.5, True, False, [BASE + 40], {}], [BASE]),
+        (["junk"], []),
+        # Not a list at all.
+        (BASE, []),
+        (str(BASE), []),
+    ],
+)
+def test_record_ids_come_from_the_summary_without_a_request(
+    records: object, expected: list[int]
+) -> None:
+    api, send = make_record_api(records)
+    assert RawCommandSource(api).record_ids() == expected
+    send.assert_not_awaited()
+
+
+def test_record_ids_follow_the_summary_and_leave_it_untouched() -> None:
+    api, _ = make_record_api([BASE, BASE + 10])
+    source = RawCommandSource(api)
+    assert source.record_ids() == [BASE + 10, BASE]
+    assert api.clean_summary.records == [BASE, BASE + 10]
+    api.clean_summary.records = [BASE + 20]
+    assert source.record_ids() == [BASE + 20]
+
+
+async def test_record_sends_exactly_one_request() -> None:
+    response = json.loads(RECORDS.read_text())["saros_zone_routine_first"]
+    api, send = make_record_api(responses=[response])
+    record = await RawCommandSource(api).record(BASE)
+    send.assert_awaited_once_with("get_clean_record", [BASE])
+    assert record == parse_record_response(response)
+    assert record.begin == BASE
+
+
+async def test_record_parse_error_propagates_without_a_retry() -> None:
+    api, send = make_record_api(responses=[{}])
+    with pytest.raises(CleanRecordParseError):
+        await RawCommandSource(api).record(BASE)
+    send.assert_awaited_once()
+
+
+async def test_record_send_error_propagates_without_a_retry() -> None:
+    api, send = make_record_api()
+    send.side_effect = RuntimeError("boom")
+    with pytest.raises(RuntimeError, match="boom"):
+        await RawCommandSource(api).record(BASE)
+    send.assert_awaited_once()
+
+
+async def test_record_with_another_begin_is_returned_as_received() -> None:
+    api, _ = make_record_api(responses=[{"begin": BASE + 2}])
+    record = await RawCommandSource(api).record(BASE)
+    assert record.begin == BASE + 2

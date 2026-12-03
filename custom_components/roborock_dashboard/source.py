@@ -1,14 +1,20 @@
-"""Seam between the integration and where clean timelines come from."""
+"""Seam between the integration and where clean data comes from."""
 
 import logging
 from typing import Any, Protocol
 
-from .parsing import CleanTimeline, parse_timeline_page
+from .parsing import (
+    CleanRecordDetail,
+    CleanTimeline,
+    parse_record_response,
+    parse_timeline_page,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 LIVE_COMMAND = "get_rt_clean_detail"
 MAX_PAGES = 20
+RECORD_COMMAND = "get_clean_record"
 
 
 class LiveTimelineUnsupported(Exception):
@@ -18,8 +24,7 @@ class LiveTimelineUnsupported(Exception):
 class CleanDataSource(Protocol):
     """Where clean data comes from (raw commands now, a library later).
 
-    Later stages add ``records()``, ``record(id)``, ``timeline(record_id)`` and
-    ``record_map(record_id)``; they are not part of this stage.
+    Later stages add ``timeline(record_id)`` and ``record_map(record_id)``.
     """
 
     @property
@@ -36,9 +41,26 @@ class CleanDataSource(Protocol):
         """Return the live timeline updated from ``current`` (incremental)."""
         ...
 
+    def record_ids(self) -> list[int]:
+        """Return the ids of the past cleans the robot keeps, newest first.
+
+        Reads what is already known; it sends no request. Records do not depend
+        on ``supports_history``, which is about their timelines.
+        """
+        ...
+
+    async def record(self, record_id: int) -> CleanRecordDetail:
+        """Fetch the record of one past clean.
+
+        Raises ``CleanRecordParseError`` if the answer is not a record; errors of
+        the request pass through. The record's ``begin`` is the one received and
+        is not checked against ``record_id``.
+        """
+        ...
+
 
 class RawCommandSource:
-    """Reads the live timeline with core's own Roborock command channel."""
+    """Reads clean data through core's Roborock properties and command channel."""
 
     def __init__(self, properties_api: Any) -> None:
         self._api = properties_api
@@ -86,3 +108,17 @@ class RawCommandSource:
         if not changed:
             return current if current is not None else CleanTimeline(None, [])
         return CleanTimeline(begin=begin, events=events)
+
+    def record_ids(self) -> list[int]:
+        # Core keeps the summary up to date; its list may be missing or unsorted.
+        records = self._api.clean_summary.records
+        if not isinstance(records, list):
+            return []
+        # ``type`` rather than ``isinstance``: a boolean is not an id.
+        return sorted({item for item in records if type(item) is int}, reverse=True)
+
+    async def record(self, record_id: int) -> CleanRecordDetail:
+        # In the robot's data an id equals the record's begin, but that is seen
+        # on one model only, so a different begin is not treated as an error.
+        response = await self._api.command.send(RECORD_COMMAND, [record_id])
+        return parse_record_response(response)
