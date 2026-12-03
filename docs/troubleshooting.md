@@ -27,7 +27,7 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `Live timeline refresh of ...ABCD failed: <error type>` | A request failed; the old state is kept. |
 | `Status update of ...ABCD ignored: <error type>` | A status update from core could not be processed. |
 | `Live timeline paging stopped at 20 pages` | A very long timeline was cut off in one read. |
-| `History of ...ABCD loaded: 20 records` | The [clean history](entities.md#clean-history) was read at startup. |
+| `History of ...ABCD loaded: 20 records (store <file name>)` | The [clean history](entities.md#clean-history) was read at startup. |
 | `History of ...ABCD: new history, 20 listed records form the silent backlog` | A history was created; these cleans are not new. |
 | `History of ...ABCD: 3 records missing` | How many records the history still lacks; logged when the number changes. |
 | `History of ...ABCD: fetching record <id>` | A record is requested. The id is the time the clean began. |
@@ -43,7 +43,7 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `History of ...ABCD: first fill finished, 20 cached` | No record of the silent backlog is left to fetch. |
 | `History of ...ABCD: 2 records beyond the retention of 30 pruned` | The oldest records were dropped from the history. |
 | `History of ...ABCD: writing 20 records` | The history is being saved. |
-| `History of ...ABCD stopped`, `Deleted the history of ...ABCD` | The history was closed, or deleted with the integration. |
+| `History of ...ABCD stopped`, `Deleted the history store <file name>` | The history was closed, or deleted with the integration. |
 | `History of ...ABCD unreadable (<error type>); starting empty` | The stored history could not be used and is filled again. |
 | `History of ...ABCD: 1 unusable entries dropped` | Single stored records could not be used; they are asked again. |
 | `Record list of ...ABCD unreadable: <error type>` | The list of past cleans held by core could not be read. |
@@ -90,10 +90,9 @@ Open an issue at <https://github.com/infy1995/roborock-dashboard/issues> with:
 - what happened and what you expected, and the relevant log lines.
 
 The integration's log lines do not include tokens or your account email and
-shorten vacuum ids. Home Assistant's own storage messages (and the file names in
-`.storage`) hold the full vacuum id. The log lines can still contain entity ids
-(which may include the name you gave the vacuum), and a downloaded log or an
-error traceback can hold more. Check everything before attaching it and remove
-tokens, your account email and maps.
+shorten vacuum ids; the history files carry a hash instead of the id. The log
+lines can still contain entity ids (which may include the name you gave the
+vacuum), and a downloaded log or an error traceback can hold more. Check
+everything before attaching it and remove tokens, your account email and maps.
 
 For security reports see [SECURITY.md](../SECURITY.md).

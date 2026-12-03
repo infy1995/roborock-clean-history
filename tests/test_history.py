@@ -1,6 +1,7 @@
 """The per-vacuum clean history: cache, gentle backfill and persistence."""
 
 import asyncio
+import hashlib
 import logging
 from datetime import timedelta
 from types import SimpleNamespace
@@ -33,7 +34,7 @@ from tests.timeline_helpers import BASE
 
 PACKAGE = "custom_components.roborock_dashboard"
 DUID = "duid-history-1234"
-KEY = f"roborock_dashboard.history.{DUID}"
+KEY = history_store_key(DUID)
 
 
 @pytest.fixture(autouse=True)
@@ -125,8 +126,11 @@ async def fire_save_delay(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -
     await hass.async_block_till_done(wait_background_tasks=True)
 
 
-def test_store_key() -> None:
-    assert history_store_key(DUID) == KEY
+def test_store_key_holds_a_hash_of_the_device_id() -> None:
+    digest = hashlib.sha256(DUID.encode()).hexdigest()[:16]
+    assert history_store_key(DUID) == f"roborock_dashboard.history.{digest}"
+    assert DUID not in history_store_key(DUID)
+    assert history_store_key("another") != history_store_key(DUID)
 
 
 @pytest.mark.parametrize("listed", [None, []])
@@ -383,7 +387,7 @@ async def test_retry_limit_holds_across_reloads_and_success_clears_it(
     source.failing = set()
     assert await history.async_fetch_next() is not None
     assert source.calls == [BASE, BASE]
-    assert hass.data[history_module.FAILURES][DUID] == {}
+    assert hass.data[history_module.FAILURES][KEY] == {}
     await history.async_stop()
 
 
@@ -974,7 +978,7 @@ async def test_a_first_fill_is_traceable_in_the_log(
     await history.async_stop()
     old, new = ids(2)
     assert history_log(caplog) == [
-        "loaded: 0 records",
+        f"loaded: 0 records (store {KEY})",
         ": new history, 2 listed records form the silent backlog",
         ": 2 records missing",
         f": fetching record {new}",
@@ -994,7 +998,7 @@ async def test_a_first_fill_is_traceable_in_the_log(
     await drain(history, 3)
     await history.async_stop()
     assert history_log(caplog) == [
-        "loaded: 2 records",
+        f"loaded: 2 records (store {KEY})",
         ": 1 records missing",
         f": fetching record {BASE + 3}",
         f": record {BASE + 3} fetched (new), 3 cached",

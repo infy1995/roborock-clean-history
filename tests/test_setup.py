@@ -21,6 +21,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.roborock_dashboard import CONFIG_SCHEMA
 from custom_components.roborock_dashboard.const import DOMAIN
 from custom_components.roborock_dashboard.entity import async_get_core_device
+from custom_components.roborock_dashboard.history import history_store_key
 from custom_components.roborock_dashboard.manager import (
     VacuumManager,
     async_get_managers,
@@ -626,11 +627,12 @@ async def test_entry_remembers_the_vacuums_with_a_history_without_reloading(
         _announce(hass, core_entry, _coordinator("b"))
         await hass.async_block_till_done()
     reload_mock.assert_not_awaited()
-    assert entry.data == {"history_duids": ["a", "b"]}
+    keys = [history_store_key("a"), history_store_key("b")]
+    assert entry.data == {"history_keys": keys}
 
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry.data == {"history_duids": ["a", "b"]}
+    assert entry.data == {"history_keys": keys}
 
 
 async def test_reload_keeps_the_history_and_fetches_only_what_is_missing(
@@ -666,10 +668,9 @@ async def test_removing_the_entry_deletes_the_histories(
     entry = await _setup_ours(hass)
     await _update(hass, *vacuums)
     assert await hass.config_entries.async_unload(entry.entry_id)
-    assert _history_keys(hass_storage) == [
-        f"{DOMAIN}.history.a",
-        f"{DOMAIN}.history.b",
-    ]
+    assert _history_keys(hass_storage) == sorted(
+        [history_store_key("a"), history_store_key("b")]
+    )
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     await _update(hass, *vacuums)
@@ -680,28 +681,29 @@ async def test_removing_the_entry_deletes_the_histories(
 
 
 @pytest.mark.parametrize(
-    ("data", "left"),
+    ("listed", "left"),
     [
-        ({"history_duids": ["gone", "never_saved"]}, ["other"]),
-        ({}, ["gone", "other"]),
+        (["gone", "never_saved"], ["other"]),
+        ([], ["gone", "other"]),
     ],
 )
 async def test_removing_an_entry_that_is_not_loaded(
     hass: HomeAssistant,
     hass_storage: dict[str, Any],
-    data: dict[str, Any],
+    listed: list[str],
     left: list[str],
 ) -> None:
     for duid in ("gone", "other"):
-        key = f"{DOMAIN}.history.{duid}"
+        key = history_store_key(duid)
         hass_storage[key] = {"version": 1, "key": key, "data": {}}
+    data = {"history_keys": [history_store_key(d) for d in listed]} if listed else {}
     entry = MockConfigEntry(domain=DOMAIN, data=data)
     entry.add_to_hass(hass)
 
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
 
-    assert _history_keys(hass_storage) == [f"{DOMAIN}.history.{d}" for d in left]
+    assert _history_keys(hass_storage) == sorted(history_store_key(d) for d in left)
 
 
 async def test_a_device_of_another_integration_is_not_the_core_device(

@@ -7,6 +7,7 @@ time; the caller decides when a request may be sent.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import time
 from collections.abc import Callable
@@ -31,8 +32,8 @@ from .util import short_id
 
 _LOGGER = logging.getLogger(__name__)
 
-# Failed record requests per vacuum: id -> (attempts, time of the last one). Kept
-# for the Home Assistant run, so a reload does not reset the retry limit.
+# Failed record requests per history store: id -> (attempts, time of the last one).
+# Kept for the Home Assistant run, so a reload does not reset the retry limit.
 FAILURES: HassKey[dict[str, dict[int, tuple[int, float]]]] = HassKey(
     f"{DOMAIN}_record_failures"
 )
@@ -53,12 +54,24 @@ type HistoryListener = Callable[[tuple[HistoryEntry, ...], bool], None]
 
 
 def history_store_key(duid: str) -> str:
-    return f"{DOMAIN}.history.{duid}"
+    """Return the key (file name) of the store of a vacuum's history.
+
+    Home Assistant names its stores in messages and repair issues, so the key
+    holds a hash of the device id rather than the id.
+    """
+    digest = hashlib.sha256(duid.encode()).hexdigest()[:16]
+    return f"{DOMAIN}.history.{digest}"
 
 
-def history_store(hass: HomeAssistant, duid: str) -> Store[dict[str, Any]]:
-    """Return the store that holds the history of a vacuum."""
-    return Store(hass, STORAGE_VERSION, history_store_key(duid), atomic_writes=True)
+def history_store(hass: HomeAssistant, key: str) -> Store[dict[str, Any]]:
+    """Return the store with this history key."""
+    return Store(hass, STORAGE_VERSION, key, atomic_writes=True)
+
+
+async def async_delete_history(hass: HomeAssistant, key: str) -> None:
+    """Delete the stored history with this key."""
+    await history_store(hass, key).async_remove()
+    _LOGGER.debug("Deleted the history store %s", key)
 
 
 class CleanHistory:
@@ -76,12 +89,14 @@ class CleanHistory:
         self.duid = duid
         self.source = source
         self.retention = retention
-        self._store = history_store(hass, duid)
+        self._store = history_store(hass, history_store_key(duid))
         self._records: dict[int, CleanRecordDetail] = {}
         # Ids that are never announced. None until a history exists: the ids the
         # robot lists first become the silent backlog.
         self._known: set[int] | None = None
-        self._failures = hass.data.setdefault(FAILURES, {}).setdefault(duid, {})
+        self._failures = hass.data.setdefault(FAILURES, {}).setdefault(
+            self._store.key, {}
+        )
         self._listeners: list[HistoryListener] = []
         self._lock = asyncio.Lock()
         self._request: asyncio.Task[CleanRecordDetail] | None = None
@@ -115,9 +130,10 @@ class CleanHistory:
             return
         self._loaded = True
         _LOGGER.debug(
-            "History of %s loaded: %d records",
+            "History of %s loaded: %d records (store %s)",
             short_id(self.duid),
             len(self._records),
+            self._store.key,
         )
         if self._prune():
             self._save()

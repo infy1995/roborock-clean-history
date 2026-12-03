@@ -14,6 +14,7 @@ from roborock.exceptions import RoborockException
 import custom_components.roborock_dashboard.card as card_module
 from custom_components.roborock_dashboard.card import async_register_card
 from custom_components.roborock_dashboard.const import CARD_URL, DOMAIN
+from custom_components.roborock_dashboard.history import history_store_key
 from custom_components.roborock_dashboard.util import short_id
 from tests.live_helpers import ACTIVE
 from tests.timeline_helpers import page
@@ -242,17 +243,16 @@ async def test_secrets_are_never_logged(
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
+    key = history_store_key(secrets[2])
+    assert _debug(caplog, f"History of ...ABCD loaded: 0 records (store {key})")
     assert _debug(caplog, "...ABCD: writing 1 records")
-    assert _debug(caplog, "Deleted the history of ...ABCD")
+    assert _debug(caplog, f"Deleted the history store {key}")
 
     ours = [r for r in caplog.records if r.name.startswith(PACKAGE)]
     assert len(ours) > 10
-    # Home Assistant's storage helper names each store it writes, and the key of
-    # a history holds the device id; everything else must be free of secrets.
-    others = [r for r in caplog.records if r.name != "homeassistant.helpers.storage"]
     for secret in secrets:
         assert secret not in "\n".join(r.getMessage() for r in ours)
-        assert secret not in "\n".join(caplog.handler.format(r) for r in others)
+        assert secret not in caplog.text
 
 
 def test_short_id_masks_the_device_id() -> None:

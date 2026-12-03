@@ -25,8 +25,8 @@ LIVE_TAIL_MAX_SECONDS = 900
 RECORD_RETRY_SECONDS = 1800
 RECORD_MAX_RETRIES = 3
 HISTORY_SAVE_DELAY = 10
-# Entry data: the vacuums that have a stored history, to delete it on removal.
-CONF_HISTORY_DUIDS = "history_duids"
+# Entry data: the keys of the stored histories, to delete them on removal.
+CONF_HISTORY_KEYS = "history_keys"
 
 CARD_URL = f"/{DOMAIN}/roborock-dashboard-card.js"
 

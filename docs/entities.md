@@ -190,7 +190,10 @@ How the history is filled:
 How it is stored:
 
 - Each vacuum has its own file in the `.storage` folder of the Home Assistant
-  configuration, named `roborock_dashboard.history.<vacuum id>`.
+  configuration, named `roborock_dashboard.history.<hash>`. The hash is made from
+  the vacuum id, so the id itself is not in the file name or in Home Assistant's
+  messages about the file. The integration's debug log names the file of each
+  vacuum when it loads its history.
 - It holds the newest records, as many as the option "Cleans to keep per vacuum"
   says. This can be more than the robot keeps: records the robot has dropped
   stay until newer ones push them out. Lowering the option deletes the oldest

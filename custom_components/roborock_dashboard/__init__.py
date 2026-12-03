@@ -23,7 +23,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .card import async_register_card
 from .const import (
-    CONF_HISTORY_DUIDS,
+    CONF_HISTORY_KEYS,
     CONF_LIVE_INTERVAL,
     CONF_RETENTION,
     DEFAULT_LIVE_INTERVAL,
@@ -33,7 +33,7 @@ from .const import (
     SIGNAL_COORDINATOR_ADDED,
     SIGNAL_MANAGER_ADDED,
 )
-from .history import history_store
+from .history import async_delete_history, history_store_key
 from .manager import VacuumManager
 from .util import short_id
 from .websocket import async_register_commands
@@ -189,22 +189,20 @@ def _remember_history(
     hass: HomeAssistant, entry: DashboardConfigEntry, duid: str
 ) -> None:
     """Note in the entry that a vacuum has a history, to delete it on removal."""
-    known = entry.data.get(CONF_HISTORY_DUIDS, [])
-    if duid not in known:
+    key = history_store_key(duid)
+    known = entry.data.get(CONF_HISTORY_KEYS, [])
+    if key not in known:
         hass.config_entries.async_update_entry(
-            entry, data={**entry.data, CONF_HISTORY_DUIDS: [*known, duid]}
+            entry, data={**entry.data, CONF_HISTORY_KEYS: [*known, key]}
         )
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: DashboardConfigEntry) -> None:
     """Delete the clean histories of all vacuums the entry ever had."""
-    duids = entry.data.get(CONF_HISTORY_DUIDS, [])
-    _LOGGER.debug(
-        "Removing entry %s; deleting %d histories", entry.entry_id, len(duids)
-    )
-    for duid in duids:
-        await history_store(hass, duid).async_remove()
-        _LOGGER.debug("Deleted the history of %s", short_id(duid))
+    keys = entry.data.get(CONF_HISTORY_KEYS, [])
+    _LOGGER.debug("Removing entry %s; deleting %d histories", entry.entry_id, len(keys))
+    for key in keys:
+        await async_delete_history(hass, key)
 
 
 async def _async_options_updated(
