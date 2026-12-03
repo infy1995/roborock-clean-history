@@ -1,0 +1,50 @@
+{
+  "saros_zone_routine_second": [
+    {
+      "begin": 1700000749,
+      "end": 1700001028,
+      "duration": 272,
+      "area": 2660000,
+      "error": 0,
+      "complete": 1,
+      "start_type": 101,
+      "clean_type": 3,
+      "finish_reason": 56,
+      "dust_collection_status": 0,
+      "avoid_count": 5,
+      "wash_count": 0,
+      "map_flag": 0,
+      "cleaned_area": 3637500,
+      "manual_replenish": 0,
+      "dirty_replenish": 0,
+      "clean_times": 2,
+      "task_id": 0,
+      "extra_time": 0,
+      "sub_source": 823
+    }
+  ],
+  "saros_zone_routine_first": [
+    {
+      "begin": 1700000000,
+      "end": 1700000645,
+      "duration": 624,
+      "area": 6162500,
+      "error": 0,
+      "complete": 1,
+      "start_type": 101,
+      "clean_type": 3,
+      "finish_reason": 56,
+      "dust_collection_status": 1,
+      "avoid_count": 23,
+      "wash_count": 0,
+      "map_flag": 0,
+      "cleaned_area": 9077500,
+      "manual_replenish": 0,
+      "dirty_replenish": 0,
+      "clean_times": 2,
+      "task_id": 0,
+      "extra_time": 0,
+      "sub_source": 823
+    }
+  ]
+}
