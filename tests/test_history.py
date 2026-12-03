@@ -808,17 +808,21 @@ async def test_stop_while_loading_writes_nothing(
 
 
 async def test_ensure_reads_the_cache_first_and_fetches_once(
-    hass: HomeAssistant,
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
 ) -> None:
     source = FakeRecords(*ids(3))
     history = await load(hass, source)
     source.gate = asyncio.Event()
     first = hass.async_create_task(history.async_ensure(BASE + 1))
-    second = hass.async_create_task(history.async_ensure(BASE + 1))
     await asyncio.sleep(0)
-    assert await history.async_fetch_next() is None  # one request at a time
+    # One request at a time: neither another caller nor the fill waits for it.
+    assert await history.async_ensure(BASE + 2) is None
+    assert f": record {BASE + 2} not requested: record request in flight" in (
+        history_log(caplog)
+    )
+    assert await history.async_fetch_next() is None
     source.gate.set()
-    assert await first == await second == CleanRecordDetail(begin=BASE + 1)
+    assert await first == CleanRecordDetail(begin=BASE + 1)
     assert await history.async_ensure(BASE + 1) == await first
     assert source.calls == [BASE + 1]
     await history.async_stop()

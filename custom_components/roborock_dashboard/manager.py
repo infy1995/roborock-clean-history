@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -28,7 +28,12 @@ from .const import (
     THROTTLE_SLACK_SECONDS,
 )
 from .history import CleanHistory
-from .parsing import CleanTimeline, CleanTimelineEvent, CleanTimelineEventType
+from .parsing import (
+    CleanRecordDetail,
+    CleanTimeline,
+    CleanTimelineEvent,
+    CleanTimelineEventType,
+)
 from .source import CleanDataSource, RawCommandSource
 from .util import short_id
 
@@ -50,6 +55,10 @@ _DOCK_ACTIVITY_STATES = frozenset(
 )
 
 type LiveListener = Callable[[LiveClean, tuple[CleanTimelineEvent, ...]], None]
+
+
+class RecordNotListed(LookupError):
+    """The record is not cached and the robot does not list its id."""
 
 
 def _read(obj: Any, name: str) -> Any:
@@ -352,38 +361,71 @@ class VacuumManager:
             # the closing events now instead of waiting for another update.
             self._schedule()
 
+    def _record_blocker(self) -> str | None:
+        """Why no record may be requested from the robot now, if anything.
+
+        Not during a clean or the tail after it, not while another request is in
+        flight, and not when core's last update failed.
+        """
+        if self._stopped:
+            return "stopping"
+        if self.live.active:
+            return "clean active"
+        if self._tail is not None:
+            return "dock tail"
+        if self._task is not None:
+            return "timeline request in flight"
+        if self._history_task is not None:
+            return "record request in flight"
+        if _read(self.coordinator, "last_update_success") is False:
+            # The robot is likely unreachable; do not spend one of the attempts.
+            return "last core update failed"
+        return None
+
     def _schedule_history(self) -> None:
         """Let the history send one request, if one is due and the robot is free.
 
-        Only core updates call this: not during a clean or the tail after it, not
-        while another request is in flight, and not when core's update failed.
+        Only core updates call this.
         """
-        if self.live.active:
-            reason = "clean active"
-        elif self._tail is not None:
-            reason = "dock tail"
-        elif self._task is not None:
-            reason = "timeline request in flight"
-        elif self._history_task is not None:
-            reason = "record request in flight"
-        elif _read(self.coordinator, "last_update_success") is False:
-            # The robot is likely unreachable; do not spend one of the attempts.
-            reason = "last core update failed"
-        else:
-            if self.history.async_next_due() is not None:
-                self._start_history()
-            return
-        self.history.async_note_wait(reason)
+        if (reason := self._record_blocker()) is not None:
+            self.history.async_note_wait(reason)
+        elif self.history.async_next_due() is not None:
+            self._start_history(self.history.async_fetch_next())
 
-    def _start_history(self) -> None:
+    async def async_get_record(self, record_id: int) -> CleanRecordDetail | None:
+        """Return a record asked for by a user: cached, else read from the robot.
+
+        A request is sent under the same conditions as those of the history fill
+        and counts as the one request of this vacuum, so a new clean, a timeline
+        read or a stop abandons it. None if the record cannot be had now. Raises
+        ``RecordNotListed`` for an id that is neither cached nor listed.
+        """
+        short = short_id(self.duid)
+        if (record := self.history.get(record_id)) is not None:
+            _LOGGER.debug("Record %s of %s served from the history", record_id, short)
+            return record
+        if not self.history.is_listed(record_id):
+            _LOGGER.debug("Record %s of %s not listed by the robot", record_id, short)
+            raise RecordNotListed
+        if (reason := self._record_blocker()) is not None:
+            _LOGGER.debug("Record %s of %s not requested: %s", record_id, short, reason)
+            return None
+        _LOGGER.debug("Record %s of %s asked on demand", record_id, short)
+        task = self._start_history(self.history.async_ensure(record_id))
+        # Waiting this way, a caller that goes away leaves the request running,
+        # and an abandoned request does not cancel the caller.
+        await asyncio.wait({task})
+        return None if task.cancelled() else task.result()
+
+    def _start_history[T](self, request: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
+        """Start the one history request of this vacuum."""
         task = self.entry.async_create_background_task(
-            self.hass,
-            self.history.async_fetch_next(),
-            f"{DOMAIN} clean history {short_id(self.duid)}",
+            self.hass, request, f"{DOMAIN} clean history {short_id(self.duid)}"
         )
         if not task.done():
             self._history_task = task
             task.add_done_callback(self._history_done)
+        return task
 
     def _cancel_history(self, reason: str) -> None:
         """Abandon the history request in flight; the record is asked again."""
