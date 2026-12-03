@@ -145,6 +145,9 @@ class VacuumManager:
         # While the dock may still add events after a clean: when the tail ends
         # at the latest, and when it ends unless dock activity is seen again.
         self._tail: tuple[float, float] | None = None
+        # The clean whose events were handled and how many of them. Kept when
+        # ``live.timeline`` is cleared, as the robot may answer with it again.
+        self._handled: tuple[int | None, int] = (None, 0)
         # Events found when the manager starts mid-clean are not fired.
         self._baseline_pending = False
         _LOGGER.debug("Manager created for vacuum %s", short_id(self.duid))
@@ -342,16 +345,7 @@ class VacuumManager:
                 type(err).__name__,
             )
             return
-        if self._baseline_pending:
-            fired: tuple[CleanTimelineEvent, ...] = ()
-            self._baseline_pending = False
-        elif timeline.begin != previous.begin or len(timeline.events) < len(
-            previous.events
-        ):
-            # A new clean, or a list that was rebuilt shorter: all of it is new.
-            fired = tuple(timeline.events)
-        else:
-            fired = tuple(timeline.events[len(previous.events) :])
+        fired = self._take_new_events(timeline)
         self.live = replace(
             self.live,
             **self._status_fields(),
@@ -366,6 +360,22 @@ class VacuumManager:
             len(fired),
         )
         self._notify(fired)
+
+    def _take_new_events(
+        self, timeline: CleanTimeline
+    ) -> tuple[CleanTimelineEvent, ...]:
+        """Return the events not handled yet and remember them as handled."""
+        begin, count = self._handled
+        if timeline.begin != begin or len(timeline.events) < count:
+            # A new clean, or a list that was rebuilt shorter: all of it is new.
+            count = 0
+        if self._baseline_pending:
+            self._baseline_pending = False
+            count = len(timeline.events)
+        # An empty answer names no clean: keep what is known about the last one.
+        if timeline.begin is not None:
+            self._handled = (timeline.begin, len(timeline.events))
+        return tuple(timeline.events[count:])
 
     def _notify(self, fired: tuple[CleanTimelineEvent, ...]) -> None:
         for listener in tuple(self._listeners):

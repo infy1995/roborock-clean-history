@@ -1186,3 +1186,64 @@ async def test_stop_during_tail_is_clean(
     await manager.async_refresh_live()
     await settle(hass)
     assert len(source.calls) == 3
+
+
+# --- events already handled -------------------------------------------------
+
+
+@pytest.mark.parametrize("started_mid_clean", [False, True])
+async def test_same_begin_after_flap_does_not_refire(
+    hass: HomeAssistant, clock: SimpleNamespace, started_mid_clean: bool
+) -> None:
+    status = FakeStatus(**(ACTIVE if started_mid_clean else IDLE))
+    manager, core, source = make_live_manager(
+        hass, [make_timeline(3), make_timeline(3), make_timeline(5)], status
+    )
+    calls = record(manager)
+    await manager.async_start()
+    await poll_after(hass, clock, core, 0, ACTIVE)
+    await poll_after(hass, clock, core, 15, END)
+    await poll_after(hass, clock, core, 15, ACTIVE)  # the same clean goes on
+    assert source.calls[2] is None
+    assert len(manager.live.timeline.events) == 5
+    first = 0 if started_mid_clean else 3  # the baseline is silent
+    assert [len(events) for _, events in calls] == [first, 0, 2]
+    assert [e.time for e in calls[-1][1]] == [BASE + 3, BASE + 4]
+    await manager.async_stop()
+
+
+async def test_previous_clean_timeline_at_next_start_is_not_refired(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    other = BASE + 900
+    manager, core, _ = await end_of_clean(
+        hass,
+        [
+            make_timeline(3),
+            make_timeline(4),
+            make_timeline(4),  # the tail ends
+            make_timeline(4),  # next clean: the robot still answers with the last
+            CleanTimeline(None, []),  # then with nothing
+            make_timeline(4),
+            make_timeline(2, other),
+        ],
+    )
+    calls = record(manager)
+    await poll_after(hass, clock, core, 120, dock(RoborockStateCode.charging))
+    for _ in range(4):
+        await poll_after(hass, clock, core, 1000, ACTIVE)
+    assert [len(events) for _, events in calls] == [0, 0, 0, 2]
+    assert manager.live.timeline.begin == other
+    await manager.async_stop()
+
+
+async def test_shorter_timeline_after_a_flap_fires_everything(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, core, _ = await end_of_clean(
+        hass, [make_timeline(5), make_timeline(5), make_timeline(3)]
+    )
+    calls = record(manager)
+    await poll_after(hass, clock, core, 15, ACTIVE)
+    assert len(calls[-1][1]) == 3
+    await manager.async_stop()
