@@ -20,9 +20,9 @@ changes bump the minor version.
   only once the robot happens to send an update on its own.
 - The timeline keeps being read while the dock finishes (emptying, mop
   handling), so these steps are no longer missing after a clean.
-- A step already reported by the "Clean timeline" entity is not fired again when
-  the robot briefly ends and resumes a clean, or still shows the previous clean
-  when the next one starts.
+- The "Clean timeline" entity no longer repeats steps when the robot briefly
+  ends and resumes a clean, or still shows the previous clean when the next one
+  starts (unless Home Assistant or this integration restarted in between).
 
 ## [0.3.0] - 2026-12-03
 

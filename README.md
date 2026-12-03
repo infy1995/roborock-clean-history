@@ -90,6 +90,9 @@ entities keep showing the last clean until the next one starts, which resets
 them. If Home Assistant starts in the middle of a clean, the steps already
 taken are not fired again.
 
+Because the integration follows the core Roborock updates, core keeps polling
+the vacuum even if all entities of the core integration are disabled.
+
 A step appears in Home Assistant a little after it happened: the `time`
 attribute is the time reported by the robot, while Home Assistant's history
 shows when the step was read.
