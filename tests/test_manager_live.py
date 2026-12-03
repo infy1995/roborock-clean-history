@@ -270,6 +270,9 @@ class FakeSource:
         self.gate: asyncio.Event | None = None
         self.cancelled = False
 
+    def record_ids(self) -> list[int]:
+        return []
+
     async def live_timeline(self, current: CleanTimeline | None) -> CleanTimeline:
         self.calls.append(current)
         if self.gate is not None:

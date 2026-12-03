@@ -9,15 +9,26 @@ from typing import Any
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant.common import async_fire_time_changed
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
+from roborock import RoborockStateCode
 
 from custom_components.roborock_dashboard import history as history_module
+from custom_components.roborock_dashboard import manager as manager_module
+from custom_components.roborock_dashboard.const import DOMAIN
 from custom_components.roborock_dashboard.history import (
     CleanHistory,
     HistoryEntry,
     history_store_key,
 )
+from custom_components.roborock_dashboard.manager import VacuumManager
 from custom_components.roborock_dashboard.parsing import CleanRecordDetail
+from tests.live_helpers import (
+    ACTIVE,
+    IDLE,
+    FakeCoordinator,
+    FakeStatus,
+    make_properties_api,
+)
 from tests.timeline_helpers import BASE
 
 PACKAGE = "custom_components.roborock_dashboard"
@@ -32,10 +43,11 @@ def debug_logs(caplog: pytest.LogCaptureFixture) -> None:
 
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    """A controllable ``time`` for the retry delay."""
+    """A controllable ``time`` for the retry delay and the tail of a clean."""
     fake = SimpleNamespace(now=5000.0)
     fake.monotonic = lambda: fake.now
     monkeypatch.setattr(history_module, "time", fake)
+    monkeypatch.setattr(manager_module, "time", fake)
     return fake
 
 
@@ -670,3 +682,270 @@ async def test_two_vacuums_are_independent(
     await second.async_stop()
     assert stored_ids(hass_storage, history_store_key("vacuum-one")) == []
     assert stored_ids(hass_storage, history_store_key("vacuum-two")) == [BASE]
+
+
+# --- filled by the manager from core updates ---------------------------------
+
+
+class FakeRobot:
+    """The command channel of a robot: record requests and empty timelines."""
+
+    def __init__(self) -> None:
+        self.records: list[int] = []
+        self.timelines = 0
+        self.record_gate: asyncio.Event | None = None
+        self.timeline_gate: asyncio.Event | None = None
+        self.cancelled = False
+
+    async def send(self, command: str, params: Any) -> Any:
+        if command != "get_clean_record":
+            self.timelines += 1
+            if self.timeline_gate is not None:
+                await self.timeline_gate.wait()
+            return {}
+        self.records.append(params[0])
+        if self.record_gate is not None:
+            try:
+                await self.record_gate.wait()
+            except asyncio.CancelledError:
+                self.cancelled = True
+                raise
+        return [{"begin": params[0]}]
+
+
+def make_manager(
+    hass: HomeAssistant,
+    listed: list[int] | None,
+    *,
+    status: FakeStatus | None = None,
+    live: bool = True,
+    options: dict[str, Any] | None = None,
+) -> tuple[VacuumManager, FakeCoordinator, FakeRobot]:
+    api = make_properties_api(status or FakeStatus(**IDLE), live=live)
+    robot = FakeRobot()
+    api.command = robot
+    api.clean_summary.records = listed
+    core = FakeCoordinator(api, DUID)
+    entry = MockConfigEntry(domain=DOMAIN, options=options or {})
+    entry.add_to_hass(hass)
+    return VacuumManager(hass, entry, core), core, robot
+
+
+async def cancelled() -> None:
+    """Let an abandoned request unwind (it passes through two tasks)."""
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
+async def poll(
+    hass: HomeAssistant, core: FakeCoordinator, values: dict[str, Any] | None = None
+) -> None:
+    core.poll(**(values or {}))
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+DOCKING = {**IDLE, "state": RoborockStateCode.emptying_the_bin}
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        ({}, 30),
+        ({"retention_cleans": 50.0}, 50),
+        ({"retention_cleans": 5}, 10),
+        ({"retention_cleans": 5000}, 1000),
+        ({"retention_cleans": None}, 30),
+        ({"retention_cleans": "many"}, 30),
+        ({"retention_cleans": float("inf")}, 30),
+    ],
+)
+async def test_retention_option_is_cast_and_clamped(
+    hass: HomeAssistant, options: dict[str, Any], expected: int
+) -> None:
+    manager, _, _ = make_manager(hass, None, options=options)
+    assert manager.history.retention == expected
+
+
+async def test_one_record_request_per_core_update(hass: HomeAssistant) -> None:
+    manager, core, robot = make_manager(hass, ids(3))
+    await manager.async_start()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert robot.records == []  # only core updates cause requests
+    for count in (1, 2, 3, 3):
+        await poll(hass, core)
+        assert len(robot.records) == count
+    assert [r.begin for r in manager.history.records()] == list(reversed(ids(3)))
+    assert robot.timelines == 0
+    await manager.async_stop()
+
+
+async def test_no_record_request_during_a_clean_and_its_tail(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, core, robot = make_manager(hass, [], status=FakeStatus(**ACTIVE))
+    await manager.async_start()
+    calls = listen(manager.history)
+    core.properties_api.clean_summary.records = ids(2)
+    await poll(hass, core)  # the backlog is noted while the robot cleans
+    core.properties_api.clean_summary.records = ids(3)  # the id of this clean
+    for values in (ACTIVE, DOCKING, DOCKING):
+        clock.now += 30
+        await poll(hass, core, values)
+    clock.now += 100
+    await poll(hass, core, IDLE)
+    assert robot.records == []
+    timelines = robot.timelines
+    clock.now += 20  # the tail ends: the closing timeline read, then a record
+    await poll(hass, core)
+    assert robot.timelines == timelines + 1
+    assert robot.records == [BASE + 3]
+    assert calls == [([BASE + 3], False)]
+    await manager.async_stop()
+
+
+async def test_robot_without_live_timeline_fills_the_history_too(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, core, robot = make_manager(hass, ids(3), live=False)
+    await manager.async_start()
+    await poll(hass, core)
+    await poll(hass, core, ACTIVE)
+    await poll(hass, core, IDLE)
+    assert len(robot.records) == 1
+    clock.now += 120
+    await poll(hass, core)
+    assert len(robot.records) == 2
+    assert robot.timelines == 0
+    await manager.async_stop()
+
+
+async def test_record_requests_wait_for_the_timeline_request(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, core, robot = make_manager(hass, ids(2))
+    await manager.async_start()
+    await poll(hass, core, ACTIVE)
+    robot.timeline_gate = asyncio.Event()
+    core.poll(**IDLE)
+    clock.now += 120
+    core.poll()  # the tail ends while the closing timeline read is in flight
+    await asyncio.sleep(0)
+    assert robot.records == []
+    robot.timeline_gate.set()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert robot.records == []  # not chained: the next update asks
+    await poll(hass, core)
+    assert robot.records == [BASE + 2]
+    await manager.async_stop()
+
+
+async def test_only_one_record_request_is_in_flight(hass: HomeAssistant) -> None:
+    manager, core, robot = make_manager(hass, ids(3))
+    await manager.async_start()
+    robot.record_gate = asyncio.Event()
+    core.poll()
+    core.poll()
+    await asyncio.sleep(0)
+    assert robot.records == [BASE + 3]
+    robot.record_gate.set()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await poll(hass, core)
+    assert robot.records == [BASE + 3, BASE + 2]
+    await manager.async_stop()
+
+
+@pytest.mark.parametrize("forced", [False, True])
+async def test_a_timeline_read_abandons_the_record_request(
+    hass: HomeAssistant, clock: SimpleNamespace, forced: bool
+) -> None:
+    manager, core, robot = make_manager(hass, [BASE])
+    await manager.async_start()
+    robot.record_gate = asyncio.Event()
+    core.poll()
+    await asyncio.sleep(0)
+    if forced:
+        await manager.async_refresh_live(force=True)
+    else:
+        core.poll(**ACTIVE)
+    await cancelled()
+    assert robot.cancelled
+    assert robot.timelines == 1
+    assert manager.history.records() == []
+
+    # An abandoned request is not a failure: the next idle update asks again.
+    robot.record_gate = None
+    await poll(hass, core, IDLE)
+    clock.now += 120
+    await poll(hass, core)
+    assert robot.records == [BASE, BASE]
+    assert manager.history.get(BASE) is not None
+    await manager.async_stop()
+
+
+async def test_a_new_clean_abandons_the_record_request_without_live_support(
+    hass: HomeAssistant,
+) -> None:
+    manager, core, robot = make_manager(hass, [BASE], live=False)
+    await manager.async_start()
+    robot.record_gate = asyncio.Event()
+    core.poll()
+    await asyncio.sleep(0)
+    core.poll(**ACTIVE)
+    await cancelled()
+    assert robot.cancelled
+    assert manager.history.records() == []
+    await manager.async_stop()
+
+
+async def test_manager_stop_during_a_record_request(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    manager, core, robot = make_manager(hass, [BASE])
+    await manager.async_start()
+    calls = listen(manager.history)
+    robot.record_gate = asyncio.Event()
+    core.poll()
+    await asyncio.sleep(0)
+    update = core.listeners[0]
+    await manager.async_stop()
+    assert robot.cancelled
+    written = dict(hass_storage[KEY])
+    assert written["data"]["records"] == []
+    robot.record_gate.set()
+    update()  # a late call from core
+    await fire_save_delay(hass, freezer)
+    assert hass_storage[KEY] == written
+    assert robot.records == [BASE]
+    assert calls == []
+
+
+async def test_start_loads_the_cache_and_stop_during_the_load_is_safe(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager, core, robot = make_manager(hass, [BASE])
+    await manager.async_start()
+    await poll(hass, core)
+    await manager.async_stop()
+
+    manager, core, robot = make_manager(hass, [BASE])
+    await manager.async_start()
+    assert manager.history.get(BASE) is not None
+    await poll(hass, core)
+    assert robot.records == []
+    await manager.async_stop()
+
+    gate = asyncio.Event()
+
+    async def slow_load(self: Any) -> None:
+        await gate.wait()
+
+    monkeypatch.setattr(history_module.Store, "async_load", slow_load)
+    manager, core, _ = make_manager(hass, [BASE])
+    starting = hass.async_create_task(manager.async_start())
+    await asyncio.sleep(0)
+    await manager.async_stop()
+    gate.set()
+    await starting
+    assert core.listeners == []

@@ -14,7 +14,7 @@ from roborock.exceptions import RoborockException
 import custom_components.roborock_dashboard.card as card_module
 from custom_components.roborock_dashboard.card import async_register_card
 from custom_components.roborock_dashboard.const import CARD_URL, DOMAIN
-from custom_components.roborock_dashboard.manager import short_id
+from custom_components.roborock_dashboard.util import short_id
 from tests.live_helpers import ACTIVE
 from tests.timeline_helpers import page
 
@@ -194,6 +194,7 @@ async def test_secrets_are_never_logged(
         "home-id-424242",
         "LIVE-SECRET-9a7c",
     ]
+    secrets.append("RECORD-SECRET-5b2e")
     coordinator = _coordinator(secrets[2], name=secrets[3])
     core = make_roborock_entry([coordinator])
     hass.config_entries.async_update_entry(
@@ -207,6 +208,19 @@ async def test_secrets_are_never_logged(
     # A live refresh whose page carries a secret in a timeline value, then one
     # whose failure message carries it.
     api = coordinator.properties_api
+    # First two idle updates read records: an answer that carries a secret, then
+    # a failure whose message carries it.
+    api.clean_summary.records = [1_700_000_001, 1_700_000_002]
+    api.command.send.side_effect = [
+        [{"begin": 1_700_000_002, "note": secrets[6]}],
+        RoborockException(secrets[6]),
+    ]
+    for _ in range(2):
+        coordinator.poll()
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(entry.runtime_data[0].history.records()) == 1
+    assert _debug(caplog, "Record fetch of ...ABCD failed (attempt 1 of 4)")
+    api.command.send.reset_mock()
     secret_page = page(0, 2)
     secret_page["events"][0]["e"] = json.dumps({"1": secrets[5], "2": 6})
     api.command.send.side_effect = [secret_page, RoborockException(secrets[5])]
@@ -228,9 +242,12 @@ async def test_secrets_are_never_logged(
 
     ours = [r for r in caplog.records if r.name.startswith(PACKAGE)]
     assert len(ours) > 10
+    # Home Assistant's storage helper names each store it writes, and the key of
+    # a history holds the device id; everything else must be free of secrets.
+    others = [r for r in caplog.records if r.name != "homeassistant.helpers.storage"]
     for secret in secrets:
         assert secret not in "\n".join(r.getMessage() for r in ours)
-        assert secret not in caplog.text
+        assert secret not in "\n".join(caplog.handler.format(r) for r in others)
 
 
 def test_short_id_masks_the_device_id() -> None:

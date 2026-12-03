@@ -283,9 +283,13 @@ class CleanHistory:
             raise
         finally:
             self._request = None
-        if self._stopped or request.cancelled():
+        if request.cancelled():
             return None
-        if (error := request.exception()) is not None:
+        # Read even when stopped, so asyncio does not report it as unhandled.
+        error = request.exception()
+        if self._stopped:
+            return None
+        if error is not None:
             attempts = self._failures.get(record_id, (0, 0.0))[0] + 1
             self._failures[record_id] = (attempts, time.monotonic())
             _LOGGER.debug(

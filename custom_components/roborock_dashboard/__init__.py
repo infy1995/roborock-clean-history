@@ -23,6 +23,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .card import async_register_card
 from .const import (
+    CONF_HISTORY_DUIDS,
     CONF_LIVE_INTERVAL,
     CONF_RETENTION,
     DEFAULT_LIVE_INTERVAL,
@@ -32,7 +33,9 @@ from .const import (
     SIGNAL_COORDINATOR_ADDED,
     SIGNAL_MANAGER_ADDED,
 )
-from .manager import VacuumManager, short_id
+from .history import history_store
+from .manager import VacuumManager
+from .util import short_id
 from .websocket import async_register_commands
 
 _LOGGER = logging.getLogger(__name__)
@@ -111,6 +114,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DashboardConfigEntry) ->
             short_id(coordinator.duid),
             core_entry.entry_id,
         )
+        _remember_history(hass, entry, coordinator.duid)
         await manager.async_start()
         async_dispatcher_send(
             hass, SIGNAL_MANAGER_ADDED.format(entry.entry_id), manager
@@ -144,9 +148,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: DashboardConfigEntry) ->
             _LOGGER.debug("Core Roborock entry %s added; watching it", changed.entry_id)
             watch(changed)
 
+    options = dict(entry.options)
+
+    async def entry_updated(hass: HomeAssistant, updated: DashboardConfigEntry) -> None:
+        # The entry data changes when a vacuum is attached; only options reload.
+        if dict(updated.options) != options:
+            await _async_options_updated(hass, updated)
+
     entry.runtime_data = managers
     entry.async_on_unload(deactivate)
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+    entry.async_on_unload(entry.add_update_listener(entry_updated))
     entry.async_on_unload(
         async_dispatcher_connect(
             hass, SIGNAL_CONFIG_ENTRY_CHANGED, config_entry_changed
@@ -171,6 +182,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: DashboardConfigEntry) ->
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _LOGGER.debug("Entry %s set up with %d manager(s)", entry.entry_id, len(managers))
     return True
+
+
+@callback
+def _remember_history(
+    hass: HomeAssistant, entry: DashboardConfigEntry, duid: str
+) -> None:
+    """Note in the entry that a vacuum has a history, to delete it on removal."""
+    known = entry.data.get(CONF_HISTORY_DUIDS, [])
+    if duid not in known:
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_HISTORY_DUIDS: [*known, duid]}
+        )
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: DashboardConfigEntry) -> None:
+    """Delete the clean histories of all vacuums the entry ever had."""
+    duids = entry.data.get(CONF_HISTORY_DUIDS, [])
+    _LOGGER.debug(
+        "Removing entry %s; deleting %d histories", entry.entry_id, len(duids)
+    )
+    for duid in duids:
+        await history_store(hass, duid).async_remove()
 
 
 async def _async_options_updated(
