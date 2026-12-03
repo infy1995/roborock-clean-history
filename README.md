@@ -67,7 +67,8 @@ Options (Configure on the integration):
   from the history.
 - Live refresh interval: 5 to 120 seconds, default 15. How often the live map
   is refreshed while a vacuum is cleaning. The clean timeline entities use the
-  same interval (at most one request per vacuum per interval).
+  same interval: at most one request per vacuum per interval (give or take a
+  second), plus one right after a clean and one when reading stops.
 
 ## Entities
 
@@ -81,10 +82,17 @@ the core integration; these show what the robot reports step by step.
 | `sensor.<vacuum>_last_clean_event` | Last clean event | The type of the latest step. Attributes: `event_time`, `segment_id`, `battery`, `supports_live`, `room_id`. |
 | `sensor.<vacuum>_live_timeline_events` | Live timeline events | Diagnostic: how many steps the timeline holds. |
 
-The timeline is read only while a clean runs (and once more right after it
-ends). Afterwards the entities keep showing the last clean until the next one
-starts, which resets them. If Home Assistant starts in the middle of a clean,
-the steps already taken are not fired again.
+The timeline is read when the core Roborock integration updates the vacuum,
+while a clean runs. After the clean it keeps reading while the dock finishes
+(emptying, mop handling), until the dock has been quiet for a while. A dock
+action started on its own, outside a clean, is not read. Afterwards the
+entities keep showing the last clean until the next one starts, which resets
+them. If Home Assistant starts in the middle of a clean, the steps already
+taken are not fired again.
+
+A step appears in Home Assistant a little after it happened: the `time`
+attribute is the time reported by the robot, while Home Assistant's history
+shows when the step was read.
 
 Event types:
 

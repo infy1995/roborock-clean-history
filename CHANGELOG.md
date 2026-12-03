@@ -14,6 +14,16 @@ changes bump the minor version.
 - Every pull request now has to add an entry to this changelog, so each release
   lists what changed.
 
+### Fixed
+
+- The live clean timeline now starts shortly after a clean begins, instead of
+  only once the robot happens to send an update on its own.
+- The timeline keeps being read while the dock finishes (emptying, mop
+  handling), so these steps are no longer missing after a clean.
+- A step already reported by the "Clean timeline" entity is not fired again when
+  the robot briefly ends and resumes a clean, or still shows the previous clean
+  when the next one starts.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added
