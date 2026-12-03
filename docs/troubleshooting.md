@@ -22,6 +22,7 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `Attached V1 coordinator ...ABCD of core entry <id>` | The integration picked up a vacuum. |
 | `Core entry <id> announced a <type> coordinator; not V1, ignored` | A device of core that does not use the V1 protocol; it gets no entities. |
 | `Core entry <id> is not loaded (<state>); waiting for its coordinators` | One core entry is not loaded; its vacuums appear once it is. |
+| `Coordinator ...ABCD announced while unloading; skipping` | Core announced a vacuum while this integration was being unloaded; the next setup picks it up. |
 | `Core device of ...ABCD not registered yet; waiting` | The entities are added once core has created the device. |
 | `Live timeline of ...ABCD: 12 events, 3 new` | A successful read of the live timeline. |
 | `Live timeline refresh of ...ABCD failed: <error type>` | A request failed; the old state is kept. |

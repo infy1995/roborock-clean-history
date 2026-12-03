@@ -98,6 +98,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: DashboardConfigEntry) ->
             _LOGGER.debug("Core Roborock entry unloaded; ignored (we are inactive)")
 
     async def attach(core_entry: ConfigEntry, coordinator: Any) -> None:
+        if entry.state is ConfigEntryState.UNLOAD_IN_PROGRESS:
+            # A manager created now could outlive the unload and never be stopped.
+            _LOGGER.debug(
+                "Coordinator %s announced while unloading; skipping",
+                short_id(coordinator.duid),
+            )
+            return
         if any(m.duid == coordinator.duid for m in managers):
             _LOGGER.debug(
                 "Coordinator %s already attached; skipping", short_id(coordinator.duid)

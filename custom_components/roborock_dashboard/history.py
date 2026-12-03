@@ -69,8 +69,9 @@ def history_store(hass: HomeAssistant, key: str) -> Store[dict[str, Any]]:
 
 
 async def async_delete_history(hass: HomeAssistant, key: str) -> None:
-    """Delete the stored history with this key."""
+    """Delete the stored history with this key and forget its failed records."""
     await history_store(hass, key).async_remove()
+    hass.data.get(FAILURES, {}).pop(key, None)
     _LOGGER.debug("Deleted the history store %s", key)
 
 

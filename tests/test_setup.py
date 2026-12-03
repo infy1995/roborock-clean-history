@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from types import SimpleNamespace
 from typing import Any
@@ -21,7 +22,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.roborock_dashboard import CONFIG_SCHEMA
 from custom_components.roborock_dashboard.const import DOMAIN
 from custom_components.roborock_dashboard.entity import async_get_core_device
-from custom_components.roborock_dashboard.history import history_store_key
+from custom_components.roborock_dashboard.history import FAILURES, history_store_key
 from custom_components.roborock_dashboard.manager import (
     VacuumManager,
     async_get_managers,
@@ -704,6 +705,50 @@ async def test_removing_an_entry_that_is_not_loaded(
     await hass.async_block_till_done()
 
     assert _history_keys(hass_storage) == sorted(history_store_key(d) for d in left)
+
+
+async def test_removing_the_entry_forgets_failed_records(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    api = _record_api(1_700_000_001)
+    api.command.send.side_effect = TimeoutError
+    vacuum = _coordinator("a", properties_api=api)
+    make_roborock_entry([vacuum])
+    entry = await _setup_ours(hass)
+    await _update(hass, vacuum)
+    assert hass.data[FAILURES][history_store_key("a")]
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert history_store_key("a") not in hass.data[FAILURES]
+
+    await _setup_ours(hass)  # added again: the record is asked at once
+    await _update(hass, vacuum)
+    assert api.command.send.await_count == 2
+
+
+async def test_vacuum_announced_while_we_unload_is_not_attached(
+    hass: HomeAssistant, make_roborock_entry, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="custom_components.roborock_dashboard")
+    core_entry = make_roborock_entry([])
+    entry = await _setup_ours(hass)
+    managers = entry.runtime_data
+    unload_platforms = hass.config_entries.async_unload_platforms
+
+    async def announce_meanwhile(*args: Any) -> bool:
+        _announce(hass, core_entry, _coordinator("duid-late-1234"))
+        await asyncio.sleep(0)
+        return await unload_platforms(*args)
+
+    with patch.object(
+        hass.config_entries, "async_unload_platforms", announce_meanwhile
+    ):
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert managers == []
+    assert "Coordinator ...1234 announced while unloading; skipping" in caplog.text
 
 
 async def test_a_device_of_another_integration_is_not_the_core_device(
