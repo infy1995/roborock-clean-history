@@ -10,7 +10,7 @@ For what the integration is and how to install it, see the
 - [Dashboard card](card.md): the card as it is today and how it is registered.
 - [Troubleshooting](troubleshooting.md): debug logging, log messages, common
   checks and how to report a problem.
-- [Websocket API](websocket.md): the commands that serve the live clean to the
-  card.
+- [Websocket API](websocket.md): the commands that serve the live clean and the
+  clean history to the card.
 
 To work on the project, see [CONTRIBUTING.md](../CONTRIBUTING.md).

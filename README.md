@@ -76,7 +76,7 @@ data to nobody.
 - [Troubleshooting](https://github.com/infy1995/roborock-dashboard/blob/main/docs/troubleshooting.md):
   debug logging, log messages and common checks.
 - [Websocket API](https://github.com/infy1995/roborock-dashboard/blob/main/docs/websocket.md):
-  the live clean commands for the card.
+  the live clean and clean history commands for the card.
 
 ## Support
 

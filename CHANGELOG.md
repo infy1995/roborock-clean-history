@@ -11,6 +11,12 @@ changes bump the minor version.
 
 ### Added
 
+- Websocket commands for the clean history:
+  `roborock_dashboard/history` lists the stored cleans, newest first, and
+  `roborock_dashboard/record` returns one clean in full. A record that is not
+  stored yet is read from the vacuum if it still lists it and is not busy;
+  otherwise the command answers `unavailable` and can be tried again later. See
+  the websocket API page.
 - "Clean finished" event entity for every vacuum: fires once for each newly
   recorded clean, as `completed` or `interrupted`, with its times, duration,
   area, passes, start type, clean type, finish reason and error code. Cleans the
