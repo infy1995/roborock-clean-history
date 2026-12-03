@@ -24,6 +24,8 @@ changes bump the minor version.
 
 ### Changed
 
+- The repository now documents its rules and architecture for contributors
+  (`AGENTS.md` and `ARCHITECTURE.md`).
 - "Cleans to keep per vacuum" now defaults to 30, a little more than the robot
   itself keeps (it was 100). A value you saved in the options stays.
 - Roborock Dashboard now requires Home Assistant 2026.12 or newer.
