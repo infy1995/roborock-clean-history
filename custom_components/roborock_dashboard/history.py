@@ -12,6 +12,8 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
@@ -32,6 +34,10 @@ from .util import short_id
 
 _LOGGER = logging.getLogger(__name__)
 
+# The two outcomes of a finished clean.
+COMPLETED = "completed"
+INTERRUPTED = "interrupted"
+
 # Failed record requests per history store: id -> (attempts, time of the last one).
 # Kept for the Home Assistant run, so a reload does not reset the retry limit.
 FAILURES: HassKey[dict[str, dict[int, tuple[int, float]]]] = HassKey(
@@ -48,6 +54,49 @@ class HistoryEntry:
 
     record_id: int
     record: CleanRecordDetail
+
+    @property
+    def begin_order(self) -> tuple[int, int]:
+        """Sort key: when the clean began; the id only settles equal begins."""
+        # A cached record always has a begin.
+        return (self.record.begin or 0, self.record_id)
+
+    @property
+    def result(self) -> str:
+        """How the clean ended: ``COMPLETED``, else ``INTERRUPTED``.
+
+        A record that does not say it is complete counts as interrupted.
+        """
+        return COMPLETED if self.record.complete == 1 else INTERRUPTED
+
+    def summary(self) -> dict[str, object]:
+        """Return the record in short, as plain JSON.
+
+        The attributes of the "Clean finished" event and the items of the
+        websocket history.
+        """
+        record = self.record
+        return {
+            "record_id": self.record_id,
+            "begin": _iso(record.begin_datetime),
+            "end": _iso(record.end_datetime),
+            "duration_s": record.duration,
+            "area_m2": record.area_m2,
+            "cleaned_area_m2": record.cleaned_area_m2,
+            "clean_times": record.clean_times,
+            "start_type": _name(record.start_type),
+            "clean_type": _name(record.clean_type),
+            "finish_reason": _name(record.finish_reason),
+            "error": record.error,
+        }
+
+
+def _iso(value: datetime | None) -> str | None:
+    return None if value is None else value.isoformat()
+
+
+def _name(value: Enum | None) -> str | None:
+    return None if value is None else value.name
 
 
 type HistoryListener = Callable[[tuple[HistoryEntry, ...], bool], None]
@@ -204,6 +253,25 @@ class CleanHistory:
     def get(self, record_id: int) -> CleanRecordDetail | None:
         return self._records.get(record_id)
 
+    def is_listed(self, record_id: int) -> bool:
+        """Whether the robot's list of past cleans holds this id now."""
+        return record_id in self._listed()
+
+    @property
+    def complete(self) -> bool:
+        """Whether the first fill is finished.
+
+        False until the robot's list was seen, and while a record of the silent
+        backlog is still to be fetched; records given up on do not count.
+        """
+        if not self._ready or self._known is None:
+            return False
+        return not self._fill_pending(self._missing(self._listed()))
+
+    def _fill_pending(self, missing: list[int]) -> bool:
+        known = self._known or set()
+        return any(i in known and not self._given_up(i) for i in missing)
+
     def add_listener(self, listener: HistoryListener) -> Callable[[], None]:
         """Call ``listener(new, silent)`` when a record is added to the cache.
 
@@ -285,32 +353,34 @@ class CleanHistory:
     async def async_ensure(self, record_id: int) -> CleanRecordDetail | None:
         """Return a record from the cache, else fetch it with one request.
 
-        None if the robot does not list the id, the request failed, or the id is
-        waiting for its retry.
+        None if no request may be sent (the history is not ready, another request
+        of it is in flight, the robot does not list the id, or the id is given up
+        or waiting for its retry) or if the request failed or was abandoned. As
+        with ``async_fetch_next``, the caller decides whether the vacuum is free.
         """
         if (record := self.get(record_id)) is not None:
             return record
-        async with self._lock:
-            if (record := self.get(record_id)) is not None:
-                return record
-            if not self._ready:
-                return None
-            if record_id not in self._listed():
-                refusal = "not listed by the robot"
-            elif self._given_up(record_id):
-                refusal = "given up"
-            elif self._blocked(record_id):
-                refusal = "waiting for retry"
-            else:
+        if not self._ready:
+            refusal = "history not ready"
+        elif self._lock.locked():
+            refusal = "record request in flight"
+        elif not self.is_listed(record_id):
+            refusal = "not listed by the robot"
+        elif self._given_up(record_id):
+            refusal = "given up"
+        elif self._blocked(record_id):
+            refusal = "waiting for retry"
+        else:
+            async with self._lock:
                 self.async_observe()
                 return await self._fetch(record_id)
-            _LOGGER.debug(
-                "History of %s: record %s not requested: %s",
-                short_id(self.duid),
-                record_id,
-                refusal,
-            )
-            return None
+        _LOGGER.debug(
+            "History of %s: record %s not requested: %s",
+            short_id(self.duid),
+            record_id,
+            refusal,
+        )
+        return None
 
     async def async_stop(self) -> None:
         """Abandon the request in flight and make sure the history is on disk.
@@ -395,7 +465,7 @@ class CleanHistory:
             _LOGGER.debug(
                 "History of %s: %d records missing", short_id(self.duid), len(missing)
             )
-        filling = any(i in self._known and not self._given_up(i) for i in missing)
+        filling = self._fill_pending(missing)
         if self._filling and not filling:
             _LOGGER.debug(
                 "History of %s: first fill finished, %d cached",

@@ -13,13 +13,13 @@ Paths are relative to `custom_components/roborock_dashboard/`.
 | Module | What it does |
 | --- | --- |
 | `__init__.py` | Setup and unload. Registers the card and the websocket commands once, attaches a manager to every V1 coordinator of every core Roborock entry (existing and announced later), retries while no core entry is loaded, reloads when a core entry unloads or the options change, and deletes the histories when the integration is removed. |
-| `manager.py` | `VacuumManager`, one per vacuum: follows core's coordinator, detects the start and end of a clean and the dock tail after it, schedules timeline and record requests, and holds the `LiveClean` state its listeners receive. |
+| `manager.py` | `VacuumManager`, one per vacuum: follows core's coordinator, detects the start and end of a clean and the dock tail after it, schedules timeline and record requests, including those a user asks for, and holds the `LiveClean` state its listeners receive. |
 | `source.py` | `CleanDataSource`, the protocol for where clean data comes from, and `RawCommandSource`, which implements it with core's properties and command channel. |
-| `history.py` | `CleanHistory`, the stored records of finished cleans of one vacuum: loading, saving, pruning, retries and notifying listeners. |
+| `history.py` | `CleanHistory`, the stored records of finished cleans of one vacuum: loading, saving, pruning, retries and notifying listeners. `HistoryEntry` gives the summary and the result (completed or interrupted) of a record, which the "Clean finished" event and the websocket share. |
 | `entity.py` | `DashboardEntity`, the base of the entities, linked to the vacuum device core registered, and `LiveDashboardEntity` for those following the live clean; adds the entities of each manager once that device exists. |
 | `event.py` | The event entities: "Clean timeline", one event per new timeline step, and "Clean finished", one per clean newly added to the history. |
 | `sensor.py` | The "Last clean event" and "Live timeline events" sensors. |
-| `websocket.py` | The commands that serve the live clean to the card ([docs/websocket.md](docs/websocket.md)). |
+| `websocket.py` | The commands that serve the live clean and the clean history to the card ([docs/websocket.md](docs/websocket.md)). |
 | `card.py` | Serves the built card bundle and registers it as a dashboard resource, or as an extra JavaScript URL with YAML-mode resources. |
 | `config_flow.py` | The confirm-only config flow and the options flow. |
 | `const.py` | Domain, option names, defaults and limits, timing constants and signal names. |
@@ -41,7 +41,7 @@ core Roborock coordinator
   -> VacuumManager (a coordinator listener)
        -> CleanDataSource -> parsing -> LiveClean -> entities, websocket
        -> CleanHistory -> CleanDataSource -> parsing -> Store
-            -> "Clean finished" event entity
+            -> "Clean finished" event entity, websocket
 ```
 
 ### Attaching
@@ -93,7 +93,16 @@ notification. Notifications themselves come in fetch order, one record each: the
 history requests the ids to be announced first, oldest first, and then the
 silent ones, newest first, skipping an id that waits for its retry. The history
 is loaded before the entity is added, and Home Assistant restores the entity's
-last event. No websocket command reads the history yet.
+last event.
+
+The websocket command `roborock_dashboard/history` only reads the cache.
+`roborock_dashboard/record` goes through the manager (`async_get_record`): a
+cached record is answered at once; otherwise the manager checks the conditions
+of the fill (`_record_blocker`) and calls the history's `async_ensure`, which
+adds that the history is ready and idle and that the id is listed and not
+waiting for a retry. Such a request takes the same slot as one of the fill, so
+it is cancelled by the same events. It is the one request a core update does not
+trigger. Nothing is queued: a refused caller asks again.
 
 ## History storage
 

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from datetime import datetime
-from enum import Enum
 
 from homeassistant.components.event import EventEntity
 from homeassistant.core import HomeAssistant, callback
@@ -14,16 +12,14 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import DashboardConfigEntry
 from .entity import DashboardEntity, LiveDashboardEntity, async_add_manager_entities
-from .history import HistoryEntry
+from .history import COMPLETED, INTERRUPTED, HistoryEntry
 from .manager import LiveClean, VacuumManager
-from .parsing import CleanRecordDetail, CleanTimelineEvent, CleanTimelineEventType
+from .parsing import CleanTimelineEvent, CleanTimelineEventType
 from .util import short_id
 
 _LOGGER = logging.getLogger(__name__)
 
 EVENT_TYPES = [t.name for t in CleanTimelineEventType]
-COMPLETED = "completed"
-INTERRUPTED = "interrupted"
 
 
 async def async_setup_entry(
@@ -72,42 +68,14 @@ class CleanTimelineEventEntity(LiveDashboardEntity, EventEntity):
             self.async_write_ha_state()
 
 
-def _iso(value: datetime | None) -> str | None:
-    return None if value is None else value.isoformat()
-
-
-def _name(value: Enum | None) -> str | None:
-    return None if value is None else value.name
-
-
-def _begin_order(entry: HistoryEntry) -> tuple[int, int]:
-    # A cached record always has a begin; the id only settles equal ones.
-    return (entry.record.begin or 0, entry.record_id)
-
-
-def _attributes(record_id: int, record: CleanRecordDetail) -> dict[str, object]:
-    return {
-        "record_id": record_id,
-        "begin": _iso(record.begin_datetime),
-        "end": _iso(record.end_datetime),
-        "duration_s": record.duration,
-        "area_m2": record.area_m2,
-        "cleaned_area_m2": record.cleaned_area_m2,
-        "clean_times": record.clean_times,
-        "start_type": _name(record.start_type),
-        "clean_type": _name(record.clean_type),
-        "finish_reason": _name(record.finish_reason),
-        "error": record.error,
-    }
-
-
 class CleanFinishedEventEntity(DashboardEntity, EventEntity):
     """Fires one event for every clean newly recorded in the history.
 
     The records of one notification fire in the order their cleans began. The
     history fetches new cleans oldest first, one per core update, so those it has
     to catch up on fire in the order they happened. Only a record that had to be
-    retried can fire after a newer one.
+    retried, or a newer one asked for over the websocket before its turn, breaks
+    that order.
     """
 
     _attr_event_types = [COMPLETED, INTERRUPTED]
@@ -121,7 +89,7 @@ class CleanFinishedEventEntity(DashboardEntity, EventEntity):
 
     @callback
     def _handle_records(self, new: tuple[HistoryEntry, ...], silent: bool) -> None:
-        for entry in sorted(new, key=_begin_order):
+        for entry in sorted(new, key=lambda item: item.begin_order):
             if silent:
                 _LOGGER.debug(
                     "Clean finished of %s: record %s is not news (silent); no event",
@@ -129,8 +97,8 @@ class CleanFinishedEventEntity(DashboardEntity, EventEntity):
                     entry.record_id,
                 )
                 continue
-            event_type = COMPLETED if entry.record.complete == 1 else INTERRUPTED
-            self._trigger_event(event_type, _attributes(entry.record_id, entry.record))
+            event_type = entry.result
+            self._trigger_event(event_type, entry.summary())
             # One state change per record, so automations see every one.
             self.async_write_ha_state()
             _LOGGER.debug(

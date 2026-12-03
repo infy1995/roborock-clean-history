@@ -59,8 +59,9 @@ When it fires:
   cleans happened and afterwards the entity shows the newest.
 - The exception is a record the robot fails to deliver: newer cleans are not
   held up by it, so when a retry succeeds it fires after them and the entity
-  shows that older clean until the next one. Use `begin` or `end` if the order
-  matters.
+  shows that older clean until the next one. The same happens when a client asks
+  for a newer record over the [websocket](websocket.md#roborock_dashboardrecord)
+  before its turn: it fires first. Use `begin` or `end` if the order matters.
 - The entity keeps its last event across restarts and reloads. It is unknown
   until the first new clean.
 - A record that arrives while the entity is not there fires nothing later: while
@@ -220,8 +221,9 @@ These are about the timeline entities; for finished cleans see
 ## Clean history
 
 The integration keeps the records of finished cleans of every vacuum. The
-[Clean finished](#clean-finished-event-entity) entity announces the new ones; no
-card view lists them yet.
+[Clean finished](#clean-finished-event-entity) entity announces the new ones and
+the [websocket API](websocket.md#roborock_dashboardhistory) lists them; no card
+view shows them yet.
 
 How the history is filled:
 
@@ -234,6 +236,9 @@ How the history is filled:
   clean has ended (see [When the timeline is read](#when-the-timeline-is-read)).
   Nothing is asked when the last update of the core integration failed.
   A record request still waiting for its answer is abandoned when a clean starts.
+- A client of the [websocket API](websocket.md#roborock_dashboardrecord) can ask
+  for a listed record that is not stored yet. It is then read at once, under the
+  same conditions and never beside another request.
 - The first fill therefore takes a while: a robot keeps about 20 cleans, which
   is about 10 to 20 minutes of idle time.
 - A record the robot fails to deliver is asked again after 30 minutes at the

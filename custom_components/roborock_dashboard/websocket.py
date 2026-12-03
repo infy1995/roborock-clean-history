@@ -1,4 +1,4 @@
-"""Websocket commands that serve the live clean to the dashboard card."""
+"""Websocket commands that serve the live clean and the history to the card."""
 
 from __future__ import annotations
 
@@ -13,13 +13,49 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import ROBOROCK_DOMAIN, SIGNAL_MANAGER_ADDED
-from .manager import LiveClean, VacuumManager, async_get_managers
+from .const import MAX_RETENTION, ROBOROCK_DOMAIN, SIGNAL_MANAGER_ADDED
+from .history import CleanHistory, HistoryEntry
+from .manager import LiveClean, RecordNotListed, VacuumManager, async_get_managers
 
 _LOGGER = logging.getLogger(__name__)
 
 COMMAND_LIVE = "roborock_dashboard/live"
 COMMAND_SUBSCRIBE_LIVE = "roborock_dashboard/subscribe_live"
+COMMAND_HISTORY = "roborock_dashboard/history"
+COMMAND_RECORD = "roborock_dashboard/record"
+
+DEFAULT_HISTORY_LIMIT = 50
+ERR_UNAVAILABLE = "unavailable"
+
+
+def summary_payload(entry: HistoryEntry) -> dict[str, object]:
+    """Return a clean in short: its summary and how it ended.
+
+    The "Clean finished" entity gives the latter as its event type.
+    """
+    return entry.summary() | {"result": entry.result}
+
+
+def history_payload(history: CleanHistory, limit: int) -> dict[str, Any]:
+    """Return the newest cached cleans in short, by when they began."""
+    entries = sorted(history.entries(), key=lambda e: e.begin_order, reverse=True)
+    return {
+        "records": [summary_payload(entry) for entry in entries[:limit]],
+        "total": len(entries),
+        "complete": history.complete,
+    }
+
+
+def record_payload(entry: HistoryEntry) -> dict[str, Any]:
+    """Return everything known about one clean, as plain JSON.
+
+    The summary, plus the other fields of the record.
+    """
+    data = entry.record.to_dict()
+    # The summary gives these in readable units.
+    for name in ("duration", "area", "cleaned_area"):
+        del data[name]
+    return data | summary_payload(entry)
 
 
 def live_payload(live: LiveClean) -> dict[str, Any]:
@@ -148,8 +184,66 @@ async def ws_subscribe_live(
     push(manager.live)
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): COMMAND_HISTORY,
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Optional("limit", default=DEFAULT_HISTORY_LIMIT): vol.All(
+            int, vol.Range(min=1, max=MAX_RETENTION)
+        ),
+    }
+)
+@websocket_api.async_response
+async def ws_history(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Send the cached cleans of a vacuum; no request goes to the robot."""
+    manager = _require_manager(hass, connection, msg)
+    if manager is not None:
+        connection.send_result(
+            msg["id"], history_payload(manager.history, msg["limit"])
+        )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): COMMAND_RECORD,
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("record_id"): int,
+    }
+)
+@websocket_api.async_response
+async def ws_record(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Send one clean of a vacuum, read from the robot if it is not cached."""
+    manager = _require_manager(hass, connection, msg)
+    if manager is None:
+        return
+    record_id = msg["record_id"]
+    try:
+        record = await manager.async_get_record(record_id)
+    except RecordNotListed:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "Record not found"
+        )
+        return
+    if record is None:
+        connection.send_error(
+            msg["id"], ERR_UNAVAILABLE, "Record not available now; try again later"
+        )
+        return
+    connection.send_result(msg["id"], record_payload(HistoryEntry(record_id, record)))
+
+
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register the commands (once per Home Assistant start)."""
     websocket_api.async_register_command(hass, ws_live)
     websocket_api.async_register_command(hass, ws_subscribe_live)
+    websocket_api.async_register_command(hass, ws_history)
+    websocket_api.async_register_command(hass, ws_record)
