@@ -28,6 +28,17 @@
   },
   "entity": {
     "event": {
+      "clean_finished": {
+        "name": "Clean finished",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "completed": "Completed",
+              "interrupted": "Interrupted"
+            }
+          }
+        }
+      },
       "clean_timeline": {
         "name": "Clean timeline",
         "state_attributes": {

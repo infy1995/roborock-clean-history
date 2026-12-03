@@ -11,13 +11,19 @@ changes bump the minor version.
 
 ### Added
 
+- "Clean finished" event entity for every vacuum: fires once for each newly
+  recorded clean, as `completed` or `interrupted`, with its times, duration,
+  area, passes, start type, clean type, finish reason and error code. Cleans the
+  robot already listed when the history was created fire nothing. The
+  automations page has a notification example and a Markdown card showing the
+  last finished clean.
 - Clean history: the integration now keeps the records of finished cleans of
   every vacuum in Home Assistant, including details such as the number of passes
   and the area covered with repeats. It collects them gently, one record per
   update of the core Roborock integration and only while the vacuum is not
   cleaning, so the first fill takes a while (about 10 to 20 minutes of idle time
   for 20 cleans). The history survives restarts and is deleted when you remove
-  the integration. No new entity or card view shows it yet.
+  the integration. No card view lists it yet.
 - The option "Cleans to keep per vacuum" now takes effect.
 - With debug logging on, the log shows what the clean history does and why it
   is waiting; the messages are listed in the troubleshooting page.

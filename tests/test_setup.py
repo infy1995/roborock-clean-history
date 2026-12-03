@@ -459,7 +459,12 @@ def _our_entities(hass: HomeAssistant, entry: MockConfigEntry) -> list[str]:
 def _entities_of(duid: str) -> list[str]:
     return sorted(
         f"{DOMAIN}_{duid}_{key}"
-        for key in ("clean_timeline", "last_clean_event", "live_timeline_events")
+        for key in (
+            "clean_finished",
+            "clean_timeline",
+            "last_clean_event",
+            "live_timeline_events",
+        )
     )
 
 

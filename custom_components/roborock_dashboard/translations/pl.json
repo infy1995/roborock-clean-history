@@ -28,6 +28,17 @@
   },
   "entity": {
     "event": {
+      "clean_finished": {
+        "name": "Zakończone sprzątanie",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "completed": "Ukończone",
+              "interrupted": "Przerwane"
+            }
+          }
+        }
+      },
       "clean_timeline": {
         "name": "Oś czasu sprzątania",
         "state_attributes": {

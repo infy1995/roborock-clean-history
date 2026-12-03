@@ -16,8 +16,8 @@ Paths are relative to `custom_components/roborock_dashboard/`.
 | `manager.py` | `VacuumManager`, one per vacuum: follows core's coordinator, detects the start and end of a clean and the dock tail after it, schedules timeline and record requests, and holds the `LiveClean` state its listeners receive. |
 | `source.py` | `CleanDataSource`, the protocol for where clean data comes from, and `RawCommandSource`, which implements it with core's properties and command channel. |
 | `history.py` | `CleanHistory`, the stored records of finished cleans of one vacuum: loading, saving, pruning, retries and notifying listeners. |
-| `entity.py` | `DashboardEntity`, the base of the entities, linked to the vacuum device core registered; adds the entities of each manager once that device exists. |
-| `event.py` | The "Clean timeline" event entity, one event per new timeline step. |
+| `entity.py` | `DashboardEntity`, the base of the entities, linked to the vacuum device core registered, and `LiveDashboardEntity` for those following the live clean; adds the entities of each manager once that device exists. |
+| `event.py` | The event entities: "Clean timeline", one event per new timeline step, and "Clean finished", one per clean newly added to the history. |
 | `sensor.py` | The "Last clean event" and "Live timeline events" sensors. |
 | `websocket.py` | The commands that serve the live clean to the card ([docs/websocket.md](docs/websocket.md)). |
 | `card.py` | Serves the built card bundle and registers it as a dashboard resource, or as an extra JavaScript URL with YAML-mode resources. |
@@ -41,6 +41,7 @@ core Roborock coordinator
   -> VacuumManager (a coordinator listener)
        -> CleanDataSource -> parsing -> LiveClean -> entities, websocket
        -> CleanHistory -> CleanDataSource -> parsing -> Store
+            -> "Clean finished" event entity
 ```
 
 ### Attaching
@@ -84,12 +85,21 @@ update. A new clean or a timeline read cancels a record request in flight.
 The ids of past cleans come from `record_ids()`, which reads core's clean
 summary and sends nothing. `add_listener` reports added records, with `silent`
 set for those that are not news: the ids listed when the history was created,
-and ids cached before. No entity or websocket command reads the history yet.
+and ids cached before.
+
+The "Clean finished" entity is such a listener: it fires nothing for silent
+records and otherwise one event per record, in `begin` order within a
+notification. Notifications themselves come in fetch order (one record each,
+newest first) and are not reordered. The history is loaded before the entity is
+added, and Home Assistant restores the entity's last event. No websocket command
+reads the history yet.
 
 ## History storage
 
 - One Home Assistant `Store` per vacuum, written atomically and with a short
-  delay; changes still waiting are written when the manager stops.
+  delay. When the manager stops, a history that saved anything in this run is
+  written once more with `async_save`: a delayed write may still be running, and
+  the next load must not see the previous file.
 - The key holds a hash of the device id (`history_store_key`), because Home
   Assistant names stores in its messages.
 - It holds the records, keyed by the requested id (not by the record's `begin`),
