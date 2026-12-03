@@ -19,6 +19,8 @@ changes bump the minor version.
   for 20 cleans). The history survives restarts and is deleted when you remove
   the integration. No new entity or card view shows it yet.
 - The option "Cleans to keep per vacuum" now takes effect.
+- With debug logging on, the log shows what the clean history does and why it
+  is waiting; the messages are listed in the troubleshooting page.
 
 ### Changed
 

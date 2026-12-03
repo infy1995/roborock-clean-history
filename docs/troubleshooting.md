@@ -28,8 +28,22 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `Status update of ...ABCD ignored: <error type>` | A status update from core could not be processed. |
 | `Live timeline paging stopped at 20 pages` | A very long timeline was cut off in one read. |
 | `History of ...ABCD loaded: 20 records` | The [clean history](entities.md#clean-history) was read at startup. |
-| `History of ...ABCD: record fetched, 20 cached` | One more record was added to the history. |
-| `Record fetch of ...ABCD failed (attempt 1 of 4): <error type>` | A record request failed; it is asked again later. |
+| `History of ...ABCD: new history, 20 listed records form the silent backlog` | A history was created; these cleans are not new. |
+| `History of ...ABCD: 3 records missing` | How many records the history still lacks; logged when the number changes. |
+| `History of ...ABCD: fetching record <id>` | A record is requested. The id is the time the clean began. |
+| `History of ...ABCD: record <id> fetched (silent), 20 cached` | The record was added; `new` instead of `silent` marks a new clean. |
+| `History of ...ABCD: 3 records pending, fetch waits: <reason>` | No request for now: `clean active`, `dock tail`, `timeline request in flight`, `record request in flight` or `waiting for retry`. Logged when the reason changes. |
+| `History of ...ABCD: record <id> failed (attempt 1 of 4): <error type>` | A record request failed. |
+| `History of ...ABCD: record <id> will be asked again in 30 minutes at the earliest` | The failed record is retried later. |
+| `History of ...ABCD: giving up on record <id> after 4 attempts until Home Assistant restarts` | The record is not requested again in this run. |
+| `Abandoning the record request of ...ABCD: <reason>`, `History of ...ABCD: record <id> request abandoned` | A request was dropped (`new clean`, `timeline read` or `stop`); it does not count as a failure. |
+| `History of ...ABCD: record <id> answer discarded after the stop` | An answer arrived while the integration was stopping. |
+| `History of ...ABCD: record <id> not requested: <reason>` | A record asked for on demand was not requested. |
+| `History of ...ABCD: record <id> is older than the retention; not kept` | An old record asked for on demand is not stored. |
+| `History of ...ABCD: first fill finished, 20 cached` | No record of the silent backlog is left to fetch. |
+| `History of ...ABCD: 2 records beyond the retention of 30 pruned` | The oldest records were dropped from the history. |
+| `History of ...ABCD: writing 20 records` | The history is being saved. |
+| `History of ...ABCD stopped`, `Deleted the history of ...ABCD` | The history was closed, or deleted with the integration. |
 | `History of ...ABCD unreadable (<error type>); starting empty` | The stored history could not be used and is filled again. |
 | `History of ...ABCD: 1 unusable entries dropped` | Single stored records could not be used; they are asked again. |
 | `Record list of ...ABCD unreadable: <error type>` | The list of past cleans held by core could not be read. |

@@ -204,6 +204,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: DashboardConfigEntry) -
     )
     for duid in duids:
         await history_store(hass, duid).async_remove()
+        _LOGGER.debug("Deleted the history of %s", short_id(duid))
 
 
 async def _async_options_updated(

@@ -360,9 +360,7 @@ async def test_failing_id_is_retried_after_thirty_minutes_three_times(
     await drain(history)
     assert source.calls.count(BASE + 2) == 4
     assert calls == [([BASE + 1], True)]
-    assert "Record fetch of ...1234 failed (attempt 4 of 4): TimeoutError" in (
-        caplog.text
-    )
+    assert f"record {BASE + 2} failed (attempt 4 of 4): TimeoutError" in caplog.text
     assert "SECRET" not in caplog.text
     assert DUID not in caplog.text
     assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
@@ -949,3 +947,275 @@ async def test_start_loads_the_cache_and_stop_during_the_load_is_safe(
     gate.set()
     await starting
     assert core.listeners == []
+
+
+# --- the decisions in the log ------------------------------------------------
+
+
+def history_log(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """The history's debug lines, without the common prefix."""
+    lines = []
+    for item in caplog.records:
+        if item.name == f"{PACKAGE}.history":
+            assert item.levelno == logging.DEBUG
+            lines.append(item.getMessage().removeprefix("History of ...1234").strip())
+    return lines
+
+
+async def test_a_first_fill_is_traceable_in_the_log(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    source = FakeRecords(*ids(2))
+    history = await load(hass, source)
+    await drain(history, 2)
+    for _ in range(5):
+        history.async_observe()
+        await history.async_fetch_next()
+    await history.async_stop()
+    old, new = ids(2)
+    assert history_log(caplog) == [
+        "loaded: 0 records",
+        ": new history, 2 listed records form the silent backlog",
+        ": 2 records missing",
+        f": fetching record {new}",
+        f": record {new} fetched (silent), 1 cached",
+        ": 1 records missing",
+        f": fetching record {old}",
+        f": record {old} fetched (silent), 2 cached",
+        ": 0 records missing",
+        ": first fill finished, 2 cached",
+        ": writing 2 records",
+        "stopped",
+    ]
+
+    caplog.clear()
+    source.ids.append(BASE + 3)
+    history = await load(hass, source)
+    await drain(history, 3)
+    await history.async_stop()
+    assert history_log(caplog) == [
+        "loaded: 2 records",
+        ": 1 records missing",
+        f": fetching record {BASE + 3}",
+        f": record {BASE + 3} fetched (new), 3 cached",
+        ": 0 records missing",
+        ": writing 3 records",
+        "stopped",
+    ]
+
+
+async def test_retries_and_giving_up_are_logged_once(
+    hass: HomeAssistant, clock: SimpleNamespace, caplog: pytest.LogCaptureFixture
+) -> None:
+    source = FakeRecords(BASE)
+    source.failing = {BASE}
+    history = await load(hass, source)
+    caplog.clear()
+    await drain(history, 5)
+    assert history_log(caplog) == [
+        f": fetching record {BASE}",
+        f": record {BASE} failed (attempt 1 of 4): TimeoutError",
+        f": record {BASE} will be asked again in 30 minutes at the earliest",
+        ": 1 records pending, fetch waits: waiting for retry",
+    ]
+    for _ in range(2):
+        clock.now += 1800
+        await drain(history, 5)
+    caplog.clear()
+    clock.now += 1800
+    await drain(history, 5)
+    assert history_log(caplog) == [
+        f": fetching record {BASE}",
+        f": record {BASE} failed (attempt 4 of 4): TimeoutError",
+        f": giving up on record {BASE} after 4 attempts until Home Assistant restarts",
+        ": first fill finished, 0 cached",
+    ]
+    await history.async_stop()
+
+
+async def test_pruning_refusals_and_discards_are_logged(
+    hass: HomeAssistant, clock: SimpleNamespace, caplog: pytest.LogCaptureFixture
+) -> None:
+    source = FakeRecords(*ids(12))
+    history = await load(hass, source)
+    await drain(history)
+    await history.async_stop()
+    caplog.clear()
+    history = await load(hass, source, retention=10)
+    assert ": 2 records beyond the retention of 10 pruned" in history_log(caplog)
+    await history.async_ensure(BASE + 1)
+    assert f": record {BASE + 1} is older than the retention; not kept" in (
+        history_log(caplog)
+    )
+    caplog.clear()
+    await history.async_ensure(BASE + 77)
+    source.failing = {BASE + 2}
+    await history.async_ensure(BASE + 2)
+    await history.async_ensure(BASE + 2)
+    lines = history_log(caplog)
+    assert lines[0] == f": record {BASE + 77} not requested: not listed by the robot"
+    assert lines[-1] == f": record {BASE + 2} not requested: waiting for retry"
+
+    source.ids.append(BASE + 13)
+    source.gate = asyncio.Event()
+    fetch = hass.async_create_task(history.async_fetch_next())
+    await asyncio.sleep(0)
+    caplog.clear()
+    await history.async_fetch_next()
+    await history.async_fetch_next()
+    assert history_log(caplog) == [
+        ": 1 records pending, fetch waits: record request in flight"
+    ]
+    caplog.clear()
+    await history.async_stop()
+    await fetch
+    assert f": record {BASE + 13} request abandoned" in history_log(caplog)
+
+
+async def test_a_discarded_answer_is_logged(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    source = FakeRecords(BASE)
+
+    async def stubborn(record_id: int) -> CleanRecordDetail:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            pass
+        return CleanRecordDetail(begin=record_id)
+
+    source.record = stubborn
+    history = await load(hass, source)
+    fetch = hass.async_create_task(history.async_fetch_next())
+    await asyncio.sleep(0)
+    await history.async_stop()
+    await fetch
+    assert f": record {BASE} answer discarded after the stop" in history_log(caplog)
+
+
+async def test_an_unreadable_list_is_logged_once_per_error(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    source = FakeRecords(BASE)
+    errors: list[type[Exception] | None] = [AttributeError]
+
+    def listing() -> list[int]:
+        if errors[0] is not None:
+            raise errors[0]("SECRET-TOKEN-1f9d")
+        return []
+
+    source.record_ids = listing
+    history = await load(hass, source)
+    for error in (AttributeError, KeyError, KeyError, None, KeyError):
+        errors[0] = error
+        history.async_observe()
+    await history.async_stop()
+    unreadable = [r.getMessage() for r in caplog.records if "Record list" in r.message]
+    assert unreadable == [
+        f"Record list of ...1234 unreadable: {name}"
+        for name in ("AttributeError", "KeyError", "KeyError")
+    ]
+    assert "SECRET" not in caplog.text
+
+
+async def test_the_reasons_for_waiting_are_logged_when_they_change(
+    hass: HomeAssistant, clock: SimpleNamespace, caplog: pytest.LogCaptureFixture
+) -> None:
+    manager, core, robot = make_manager(hass, ids(2), status=FakeStatus(**ACTIVE))
+    await manager.async_start()
+    caplog.clear()
+    for values in (ACTIVE, ACTIVE, ACTIVE, DOCKING, DOCKING):
+        clock.now += 30
+        await poll(hass, core, values)
+
+    def waits() -> list[str]:
+        return [line for line in history_log(caplog) if "fetch waits" in line]
+
+    assert waits() == [
+        f": 2 records pending, fetch waits: {reason}"
+        for reason in ("clean active", "dock tail")
+    ]
+
+    caplog.clear()
+    robot.timeline_gate = asyncio.Event()
+    clock.now += 200
+    for _ in range(3):  # the tail ends; its closing read hangs
+        core.poll(**IDLE)
+    await asyncio.sleep(0)
+    assert waits() == [": 2 records pending, fetch waits: timeline request in flight"]
+    robot.timeline_gate.set()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    caplog.clear()
+    robot.record_gate = asyncio.Event()
+    for _ in range(4):
+        core.poll()
+    await asyncio.sleep(0)
+    assert waits() == [": 2 records pending, fetch waits: record request in flight"]
+
+    caplog.clear()
+    core.poll(**ACTIVE)
+    await cancelled()
+    assert "Abandoning the record request of ...1234: new clean" in caplog.text
+    assert f": record {BASE + 2} request abandoned" in history_log(caplog)
+    await manager.async_stop()
+    assert DUID not in "\n".join(
+        r.getMessage() for r in caplog.records if r.name.startswith(PACKAGE)
+    )
+
+
+@pytest.mark.parametrize(
+    ("forced", "reason"), [(True, "timeline read"), (False, "stop")]
+)
+async def test_the_reason_for_abandoning_a_record_request_is_logged(
+    hass: HomeAssistant,
+    caplog: pytest.LogCaptureFixture,
+    forced: bool,
+    reason: str,
+) -> None:
+    manager, core, robot = make_manager(hass, [BASE])
+    await manager.async_start()
+    robot.record_gate = asyncio.Event()
+    core.poll()
+    await asyncio.sleep(0)
+    if forced:
+        await manager.async_refresh_live(force=True)
+        await cancelled()
+    await manager.async_stop()
+    assert f"Abandoning the record request of ...1234: {reason}" in caplog.text
+
+
+async def test_idle_updates_of_a_full_history_log_nothing(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    manager, core, _ = make_manager(hass, [BASE])
+    await manager.async_start()
+    await poll(hass, core)
+    await poll(hass, core)
+    caplog.clear()
+    for _ in range(5):
+        await poll(hass, core)
+    assert history_log(caplog) == []
+    await manager.async_stop()
+
+
+async def test_a_wait_is_logged_again_after_nothing_was_pending(
+    hass: HomeAssistant, clock: SimpleNamespace, caplog: pytest.LogCaptureFixture
+) -> None:
+    source = FakeRecords(BASE)
+    source.failing = {BASE}
+    history = await load(hass, source)
+    caplog.clear()
+    for listed in ([BASE], [BASE], [], [BASE]):
+        source.ids = listed
+        history.async_note_wait("clean active")
+    assert history_log(caplog) == [": 1 records pending, fetch waits: clean active"] * 2
+
+    for _ in range(4):
+        await history.async_ensure(BASE)
+        clock.now += 1800
+    caplog.clear()
+    assert await history.async_ensure(BASE) is None
+    history.async_note_wait("clean active")  # a given up record is not pending
+    assert history_log(caplog) == [f": record {BASE} not requested: given up"]
+    await history.async_stop()

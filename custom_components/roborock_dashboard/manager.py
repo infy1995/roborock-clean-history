@@ -246,7 +246,7 @@ class VacuumManager:
                 # A new clean must not inherit the previous clean's events, so
                 # abandon a request that would still deliver them.
                 self._cancel_refresh()
-                self._cancel_history()
+                self._cancel_history("new clean")
                 self._final_pending = False
                 self._tail = None
                 self.live = replace(
@@ -326,7 +326,7 @@ class VacuumManager:
         self._last_refresh = now
         self._final_pending = False
         # One request per vacuum at a time, and the timeline goes first.
-        self._cancel_history()
+        self._cancel_history("timeline read")
         task = self.entry.async_create_background_task(
             self.hass, self._refresh(), f"{DOMAIN} live timeline {short_id(self.duid)}"
         )
@@ -358,13 +358,20 @@ class VacuumManager:
         Only core updates call this: not during a clean or the tail after it, and
         not while another request is in flight.
         """
-        if (
-            self.live.active
-            or self._tail is not None
-            or self._task is not None
-            or self._history_task is not None
-        ):
+        if self.live.active:
+            reason = "clean active"
+        elif self._tail is not None:
+            reason = "dock tail"
+        elif self._task is not None:
+            reason = "timeline request in flight"
+        elif self._history_task is not None:
+            reason = "record request in flight"
+        else:
+            self._start_history()
             return
+        self.history.async_note_wait(reason)
+
+    def _start_history(self) -> None:
         task = self.entry.async_create_background_task(
             self.hass,
             self.history.async_fetch_next(),
@@ -374,10 +381,13 @@ class VacuumManager:
             self._history_task = task
             task.add_done_callback(self._history_done)
 
-    def _cancel_history(self) -> None:
+    def _cancel_history(self, reason: str) -> None:
         """Abandon the history request in flight; the record is asked again."""
         task, self._history_task = self._history_task, None
         if task is not None:
+            _LOGGER.debug(
+                "Abandoning the record request of %s: %s", short_id(self.duid), reason
+            )
             task.cancel()
 
     def _history_done(self, task: asyncio.Task[Any]) -> None:
@@ -447,7 +457,7 @@ class VacuumManager:
             unsubscribe()
         tasks = {task for task in (self._task, self._history_task) if task}
         self._cancel_refresh()
-        self._cancel_history()
+        self._cancel_history("stop")
         if tasks:
             await asyncio.wait(tasks)
         await self.history.async_stop()

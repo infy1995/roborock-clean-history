@@ -88,6 +88,12 @@ class CleanHistory:
         self._loaded = False
         self._stopped = False
         self._save_requested = False
+        # What was last logged, so that idle updates do not repeat a line.
+        self._logged_missing: int | None = None
+        self._logged_wait: str | None = None
+        self._logged_list_error: str | None = None
+        # Whether records of the silent backlog are still to be fetched.
+        self._filling = False
 
     @property
     def _ready(self) -> bool:
@@ -108,14 +114,14 @@ class CleanHistory:
         if self._stopped:
             return
         self._loaded = True
-        if self._prune():
-            self._save()
-        self.async_observe()
         _LOGGER.debug(
             "History of %s loaded: %d records",
             short_id(self.duid),
             len(self._records),
         )
+        if self._prune():
+            self._save()
+        self.async_observe()
 
     def _restore(self, data: Any) -> None:
         """Take over stored data; raise if it is not a history at all."""
@@ -179,23 +185,50 @@ class CleanHistory:
         Called on every update, so that a clean finishing before the first request
         is not mistaken for an old one.
         """
-        if not self._ready or self._known is not None:
+        if not self._ready:
             return
-        if listed := self._listed():
+        if self._known is None and (listed := self._listed()):
             self._known = set(listed)
+            _LOGGER.debug(
+                "History of %s: new history, %d listed records form the silent backlog",
+                short_id(self.duid),
+                len(self._known),
+            )
             self._save()
+        self._report()
+
+    @callback
+    def async_note_wait(self, reason: str) -> None:
+        """Log why pending records are not requested now, when the reason changes."""
+        count = len(self._pending())
+        waiting = reason if count else None
+        if waiting == self._logged_wait:
+            return
+        self._logged_wait = waiting
+        if waiting is not None:
+            _LOGGER.debug(
+                "History of %s: %d records pending, fetch waits: %s",
+                short_id(self.duid),
+                count,
+                waiting,
+            )
 
     async def async_fetch_next(self) -> CleanRecordDetail | None:
         """Fetch the newest missing record, with at most one request.
 
         Does nothing while another request of this history is in flight.
         """
-        if not self._ready or self._lock.locked():
+        if not self._ready:
+            return None
+        if self._lock.locked():
+            self.async_note_wait("record request in flight")
             return None
         async with self._lock:
             self.async_observe()
             record_id = self._next_missing()
             if record_id is None:
+                # Whatever is still pending has failed and is not due yet.
+                self.async_note_wait("waiting for retry")
                 return None
             return await self._fetch(record_id)
 
@@ -210,14 +243,24 @@ class CleanHistory:
         async with self._lock:
             if (record := self.get(record_id)) is not None:
                 return record
-            if (
-                not self._ready
-                or record_id not in self._listed()
-                or self._blocked(record_id)
-            ):
+            if not self._ready:
                 return None
-            self.async_observe()
-            return await self._fetch(record_id)
+            if record_id not in self._listed():
+                refusal = "not listed by the robot"
+            elif self._given_up(record_id):
+                refusal = "given up"
+            elif self._blocked(record_id):
+                refusal = "waiting for retry"
+            else:
+                self.async_observe()
+                return await self._fetch(record_id)
+            _LOGGER.debug(
+                "History of %s: record %s not requested: %s",
+                short_id(self.duid),
+                record_id,
+                refusal,
+            )
+            return None
 
     async def async_stop(self) -> None:
         """Abandon the request in flight and write what is not on disk yet.
@@ -233,43 +276,74 @@ class CleanHistory:
             self._save_requested = False
             # Replaces a pending delayed save and waits for a running one.
             await self._store.async_save(self._data())
+        _LOGGER.debug("History of %s stopped", short_id(self.duid))
 
     def _listed(self) -> list[int]:
         try:
-            return self.source.record_ids()
+            listed = self.source.record_ids()
         except Exception as err:
-            _LOGGER.debug(
-                "Record list of %s unreadable: %s",
-                short_id(self.duid),
-                type(err).__name__,
-            )
+            error = type(err).__name__
+            if error != self._logged_list_error:
+                self._logged_list_error = error
+                _LOGGER.debug(
+                    "Record list of %s unreadable: %s", short_id(self.duid), error
+                )
             return []
+        self._logged_list_error = None
+        return listed
 
-    def _next_missing(self) -> int | None:
+    def _missing(self, listed: list[int]) -> list[int]:
+        """Return the ids to be cached that are not, newest first."""
         # Only ids that would stay in the cache are wanted, so a pruned id is not
         # fetched again.
-        wanted = sorted({*self._listed(), *self._records}, reverse=True)
-        return next(
-            (
-                record_id
-                for record_id in wanted[: self.retention]
-                if record_id not in self._records and not self._blocked(record_id)
-            ),
-            None,
-        )
+        wanted = sorted({*listed, *self._records}, reverse=True)[: self.retention]
+        return [record_id for record_id in wanted if record_id not in self._records]
+
+    def _pending(self) -> list[int]:
+        """Return the missing ids that will still be requested."""
+        return [i for i in self._missing(self._listed()) if not self._given_up(i)]
+
+    def _next_missing(self) -> int | None:
+        return next((i for i in self._pending() if not self._blocked(i)), None)
+
+    def _report(self) -> None:
+        """Log changes of the number of missing records and the end of a fill."""
+        if not (listed := self._listed()) or self._known is None:
+            return
+        missing = self._missing(listed)
+        if len(missing) != self._logged_missing:
+            self._logged_missing = len(missing)
+            _LOGGER.debug(
+                "History of %s: %d records missing", short_id(self.duid), len(missing)
+            )
+        filling = any(i in self._known and not self._given_up(i) for i in missing)
+        if self._filling and not filling:
+            _LOGGER.debug(
+                "History of %s: first fill finished, %d cached",
+                short_id(self.duid),
+                len(self._records),
+            )
+        self._filling = filling
+
+    def _given_up(self, record_id: int) -> bool:
+        """Whether a failed id is not requested again in this run."""
+        return self._failures.get(record_id, (0, 0.0))[0] > RECORD_MAX_RETRIES
 
     def _blocked(self, record_id: int) -> bool:
         """Whether a failed id may not be requested now."""
         if record_id not in self._failures:
             return False
-        attempts, last = self._failures[record_id]
         return (
-            attempts > RECORD_MAX_RETRIES
-            or time.monotonic() - last < RECORD_RETRY_SECONDS
+            self._given_up(record_id)
+            or time.monotonic() - self._failures[record_id][1] < RECORD_RETRY_SECONDS
         )
 
     async def _fetch(self, record_id: int) -> CleanRecordDetail | None:
         """Send one record request; the caller holds the lock."""
+        self._logged_wait = None
+        _LOGGER.debug(
+            "History of %s: fetching record %s", short_id(self.duid), record_id
+        )
         request = self.hass.async_create_background_task(
             self.source.record(record_id),
             f"{DOMAIN} clean record {short_id(self.duid)}",
@@ -280,30 +354,66 @@ class CleanHistory:
         except asyncio.CancelledError:
             request.cancel()
             await asyncio.wait({request})
+            self._log_abandoned(record_id)
             raise
         finally:
             self._request = None
         if request.cancelled():
+            self._log_abandoned(record_id)
             return None
         # Read even when stopped, so asyncio does not report it as unhandled.
         error = request.exception()
         if self._stopped:
+            _LOGGER.debug(
+                "History of %s: record %s answer discarded after the stop",
+                short_id(self.duid),
+                record_id,
+            )
             return None
         if error is not None:
-            attempts = self._failures.get(record_id, (0, 0.0))[0] + 1
-            self._failures[record_id] = (attempts, time.monotonic())
-            _LOGGER.debug(
-                "Record fetch of %s failed (attempt %d of %d): %s",
-                short_id(self.duid),
-                attempts,
-                RECORD_MAX_RETRIES + 1,
-                type(error).__name__,
-            )
+            self._note_failure(record_id, error)
+            self._report()
             return None
         record = request.result()
         self._failures.pop(record_id, None)
         self._add(record_id, record)
+        self._report()
         return record
+
+    def _log_abandoned(self, record_id: int) -> None:
+        _LOGGER.debug(
+            "History of %s: record %s request abandoned",
+            short_id(self.duid),
+            record_id,
+        )
+
+    def _note_failure(self, record_id: int, error: BaseException) -> None:
+        attempts = self._failures.get(record_id, (0, 0.0))[0] + 1
+        self._failures[record_id] = (attempts, time.monotonic())
+        _LOGGER.debug(
+            "History of %s: record %s failed (attempt %d of %d): %s",
+            short_id(self.duid),
+            record_id,
+            attempts,
+            RECORD_MAX_RETRIES + 1,
+            type(error).__name__,
+        )
+        if self._given_up(record_id):
+            _LOGGER.debug(
+                "History of %s: giving up on record %s after %d attempts until "
+                "Home Assistant restarts",
+                short_id(self.duid),
+                record_id,
+                attempts,
+            )
+        else:
+            _LOGGER.debug(
+                "History of %s: record %s will be asked again in %d minutes at "
+                "the earliest",
+                short_id(self.duid),
+                record_id,
+                RECORD_RETRY_SECONDS // 60,
+            )
 
     def _add(self, record_id: int, record: CleanRecordDetail) -> None:
         # Only listed ids are fetched, and observing the list set this.
@@ -313,20 +423,35 @@ class CleanHistory:
         self._records[record_id] = record
         self._prune()
         self._save()
+        # An old record fetched on demand may not fit in the cache.
+        if record_id not in self._records:
+            _LOGGER.debug(
+                "History of %s: record %s is older than the retention; not kept",
+                short_id(self.duid),
+                record_id,
+            )
+            return
         _LOGGER.debug(
-            "History of %s: record fetched, %d cached",
+            "History of %s: record %s fetched (%s), %d cached",
             short_id(self.duid),
+            record_id,
+            "silent" if silent else "new",
             len(self._records),
         )
-        # An old record fetched on demand may not fit in the cache.
-        if record_id in self._records:
-            self._notify((HistoryEntry(record_id, record),), silent)
+        self._notify((HistoryEntry(record_id, record),), silent)
 
     def _prune(self) -> bool:
         """Drop the oldest records beyond the retention."""
         excess = sorted(self._records, reverse=True)[self.retention :]
         for record_id in excess:
             del self._records[record_id]
+        if excess:
+            _LOGGER.debug(
+                "History of %s: %d records beyond the retention of %d pruned",
+                short_id(self.duid),
+                len(excess),
+                self.retention,
+            )
         return bool(excess)
 
     def _save(self) -> None:
@@ -334,6 +459,12 @@ class CleanHistory:
         self._store.async_delay_save(self._data, HISTORY_SAVE_DELAY)
 
     def _data(self) -> dict[str, Any]:
+        """Return what is written to the store; called when it is written."""
+        _LOGGER.debug(
+            "History of %s: writing %d records",
+            short_id(self.duid),
+            len(self._records),
+        )
         return {
             "records": [
                 {"id": entry.record_id, "record": entry.record.to_dict()}
