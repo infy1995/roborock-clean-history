@@ -3,7 +3,8 @@
 For every vacuum of the core Roborock integration (Roborock V1 protocol), three
 entities are added to the vacuum's device page. Area, time and battery of a
 clean stay with the entities of the core integration; these show what the robot
-reports step by step. The integration only reads: it never changes anything on
+reports step by step. The integration also keeps a
+[clean history](#clean-history). It only reads: it never changes anything on
 your vacuum.
 
 If core has not registered the vacuum's device yet, the entities are added as
@@ -164,6 +165,54 @@ shows when the step was read.
   after a clean can end early. Steps already in the timeline are picked up by
   any later read of the same clean.
 
+## Clean history
+
+The integration keeps the records of finished cleans of every vacuum. No entity
+or card view shows them yet.
+
+How the history is filled:
+
+- The robot's list of past cleans comes from the core Roborock integration. Each
+  record the history lacks is asked from the robot, newest first.
+- At most one record is asked per vacuum for every update from the core
+  integration, and only while no clean is running and reading after the last
+  clean has ended (see [When the timeline is read](#when-the-timeline-is-read)).
+  Nothing is asked when the last update of the core integration failed.
+  A record request still waiting for its answer is abandoned when a clean starts.
+- The first fill therefore takes a while: a robot keeps about 20 cleans, which
+  is about 10 to 20 minutes of idle time.
+- A record the robot fails to deliver is asked again after 30 minutes at the
+  earliest, at most three more times until Home Assistant restarts.
+- The history tells cleans that are new from those that are not. The ones the
+  robot already listed when the history was first created are not new; a clean
+  that finishes later is, also if it finished while Home Assistant was not
+  running. Nothing in Home Assistant reacts to this yet.
+
+How it is stored:
+
+- Each vacuum has its own file in the `.storage` folder of the Home Assistant
+  configuration, named `roborock_dashboard.history.<hash>`. The hash is made from
+  the vacuum id, so the id itself is not in the file name or in Home Assistant's
+  messages about the file. The integration's debug log names the file of each
+  vacuum when it loads its history.
+- It holds the newest records, as many as the option "Cleans to keep per vacuum"
+  says. This can be more than the robot keeps: records the robot has dropped
+  stay until newer ones push them out. Lowering the option deletes the oldest
+  ones.
+- Changes are written a few seconds after they happen; changes still waiting
+  are written when the integration is unloaded or reloaded.
+- Removing the integration deletes the histories. Removing a vacuum from the
+  core integration does not.
+- A file whose content is not a history is replaced: the history of that vacuum
+  starts empty and is filled again.
+- A file that cannot be read (for example a disk error, or a file written by a
+  newer version of the integration) is left as it is. The history of that vacuum
+  then starts empty, and nothing of it is saved until a later start can read the
+  file.
+- Home Assistant keeps a copy of a file it cannot parse, with `.corrupt` and the
+  time added to its name, and starts a new one. Removing the integration does not
+  delete that copy.
+
 ## Robot support
 
 The live timeline needs a robot that reports the "clean timeline" feature
@@ -174,9 +223,9 @@ sent; the rest of the integration works as before.
 ## Options
 
 Choose Configure on the integration (Settings > Devices & services > Roborock
-Dashboard). Saving reloads the integration.
+Dashboard). Changing an option reloads the integration.
 
 | Option | Range | Default | What it does |
 | --- | --- | --- | --- |
-| Cleans to keep per vacuum | 10 to 1000 cleans | 100 | Number of past cleans to keep. It is used by the clean history, coming in a later version, so it has no effect today. |
+| Cleans to keep per vacuum | 10 to 1000 cleans | 30 | Number of past cleans kept in the [clean history](#clean-history) of each vacuum. |
 | Live refresh interval | 5 to 120 seconds | 15 | Minimum seconds between live clean timeline reads while the vacuum cleans. It also applies while the dock finishes; the exceptions are listed under [When the timeline is read](#when-the-timeline-is-read). |

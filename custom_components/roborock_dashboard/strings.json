@@ -20,7 +20,7 @@
           "live_refresh_seconds": "Live refresh interval"
         },
         "data_description": {
-          "retention_cleans": "Number of past cleans to keep (used by the clean history, coming in a later version). From 10 to 1000.",
+          "retention_cleans": "Number of past cleans kept in the clean history of each vacuum. From 10 to 1000.",
           "live_refresh_seconds": "Minimum seconds between live clean timeline reads while the vacuum cleans (5 to 120)."
         }
       }

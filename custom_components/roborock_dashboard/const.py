@@ -3,11 +3,15 @@
 DOMAIN = "roborock_dashboard"
 ROBOROCK_DOMAIN = "roborock"
 
+# Version of the history stores. A store of another version is left untouched, so
+# raising this needs a migration for the existing files.
 STORAGE_VERSION = 1
 
 CONF_RETENTION = "retention_cleans"
 CONF_LIVE_INTERVAL = "live_refresh_seconds"
-DEFAULT_RETENTION = 100
+DEFAULT_RETENTION = 30
+MIN_RETENTION = 10
+MAX_RETENTION = 1000
 DEFAULT_LIVE_INTERVAL = 15
 MIN_LIVE_INTERVAL = 5
 MAX_LIVE_INTERVAL = 120
@@ -18,6 +22,13 @@ THROTTLE_SLACK_SECONDS = 1.0
 # end of the clean.
 LIVE_TAIL_QUIET_SECONDS = 120
 LIVE_TAIL_MAX_SECONDS = 900
+# A failed clean record request: how long to wait before asking for that record
+# again, and how many times it is asked again in one Home Assistant run.
+RECORD_RETRY_SECONDS = 1800
+RECORD_MAX_RETRIES = 3
+HISTORY_SAVE_DELAY = 10
+# Entry data: the keys of the stored histories, to delete them on removal.
+CONF_HISTORY_KEYS = "history_keys"
 
 CARD_URL = f"/{DOMAIN}/roborock-dashboard-card.js"
 

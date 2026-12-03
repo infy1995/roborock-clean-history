@@ -14,7 +14,8 @@ from roborock.exceptions import RoborockException
 import custom_components.roborock_dashboard.card as card_module
 from custom_components.roborock_dashboard.card import async_register_card
 from custom_components.roborock_dashboard.const import CARD_URL, DOMAIN
-from custom_components.roborock_dashboard.manager import short_id
+from custom_components.roborock_dashboard.history import history_store_key
+from custom_components.roborock_dashboard.util import short_id
 from tests.live_helpers import ACTIVE
 from tests.timeline_helpers import page
 
@@ -194,6 +195,7 @@ async def test_secrets_are_never_logged(
         "home-id-424242",
         "LIVE-SECRET-9a7c",
     ]
+    secrets.extend(["RECORD-SECRET-5b2e", "987654321"])
     coordinator = _coordinator(secrets[2], name=secrets[3])
     core = make_roborock_entry([coordinator])
     hass.config_entries.async_update_entry(
@@ -207,6 +209,20 @@ async def test_secrets_are_never_logged(
     # A live refresh whose page carries a secret in a timeline value, then one
     # whose failure message carries it.
     api = coordinator.properties_api
+    # First two idle updates read records: an answer that carries a secret, then
+    # a failure whose message carries it.
+    api.clean_summary.records = [1_700_000_001, 1_700_000_002]
+    api.command.send.side_effect = [
+        [{"begin": 1_700_000_002, "area": int(secrets[7]), "note": secrets[6]}],
+        RoborockException(secrets[6]),
+    ]
+    for _ in range(2):
+        coordinator.poll()
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(entry.runtime_data[0].history.records()) == 1
+    assert _debug(caplog, "...ABCD: fetching record 1700000002")
+    assert _debug(caplog, "record 1700000001 failed (attempt 1 of 4)")
+    api.command.send.reset_mock()
     secret_page = page(0, 2)
     secret_page["events"][0]["e"] = json.dumps({"1": secrets[5], "2": 6})
     api.command.send.side_effect = [secret_page, RoborockException(secrets[5])]
@@ -225,6 +241,12 @@ async def test_secrets_are_never_logged(
         )
         await hass.async_block_till_done()
     assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    key = history_store_key(secrets[2])
+    assert _debug(caplog, f"History of ...ABCD loaded: 0 records (store {key})")
+    assert _debug(caplog, "...ABCD: writing 1 records")
+    assert _debug(caplog, f"Deleted the history store {key}")
 
     ours = [r for r in caplog.records if r.name.startswith(PACKAGE)]
     assert len(ours) > 10

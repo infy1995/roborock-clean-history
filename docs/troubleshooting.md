@@ -22,11 +22,35 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `Attached V1 coordinator ...ABCD of core entry <id>` | The integration picked up a vacuum. |
 | `Core entry <id> announced a <type> coordinator; not V1, ignored` | A device of core that does not use the V1 protocol; it gets no entities. |
 | `Core entry <id> is not loaded (<state>); waiting for its coordinators` | One core entry is not loaded; its vacuums appear once it is. |
+| `Coordinator ...ABCD announced while unloading; skipping` | Core announced a vacuum while this integration was being unloaded; the next setup picks it up. |
 | `Core device of ...ABCD not registered yet; waiting` | The entities are added once core has created the device. |
 | `Live timeline of ...ABCD: 12 events, 3 new` | A successful read of the live timeline. |
 | `Live timeline refresh of ...ABCD failed: <error type>` | A request failed; the old state is kept. |
 | `Status update of ...ABCD ignored: <error type>` | A status update from core could not be processed. |
 | `Live timeline paging stopped at 20 pages` | A very long timeline was cut off in one read. |
+| `History of ...ABCD loaded: 20 records (store <file name>)` | The [clean history](entities.md#clean-history) was read at startup. |
+| `History of ...ABCD: new history, 20 listed records form the silent backlog` | A history was created; these cleans are not new. |
+| `History of ...ABCD: 3 records missing` | How many records the history still lacks; logged when the number changes. |
+| `History of ...ABCD: 3 listed records are older than the newest 10 kept and not fetched` | The robot lists more cleans than the history keeps (or its clock was set back); logged when the number changes. |
+| `History of ...ABCD: fetching record <id>` | A record is requested. The id is the time the clean began. |
+| `History of ...ABCD: record <id> fetched (silent), 20 cached` | The record was added; `new` instead of `silent` marks a new clean. |
+| `History of ...ABCD: 3 records pending, fetch waits: <reason>` | No request for now: `clean active`, `dock tail`, `timeline request in flight`, `record request in flight`, `last core update failed` or `waiting for retry`. Logged when the reason changes. |
+| `History of ...ABCD: record <id> failed (attempt 1 of 4): <error type>` | A record request failed. |
+| `History of ...ABCD: record <id> will be asked again in 30 minutes at the earliest` | The failed record is retried later. |
+| `History of ...ABCD: giving up on record <id> after 4 attempts until Home Assistant restarts` | The record is not requested again in this run. |
+| `Abandoning the record request of ...ABCD: <reason>`, `History of ...ABCD: record <id> request abandoned` | A request was dropped (`new clean`, `timeline read` or `stop`); it does not count as a failure. |
+| `History of ...ABCD: record <id> answer discarded after the stop` | An answer arrived while the integration was stopping. |
+| `History of ...ABCD: record <id> not requested: <reason>` | A record asked for on demand was not requested. |
+| `History of ...ABCD: record <id> is older than the retention; not kept` | An old record asked for on demand is not stored. |
+| `History of ...ABCD: first fill finished, 20 cached` | No record of the silent backlog is left to fetch. |
+| `History of ...ABCD: 2 records beyond the retention of 30 pruned` | The oldest records were dropped from the history. |
+| `History of ...ABCD: writing 20 records` | The history is being saved. |
+| `History of ...ABCD stopped (<what happened to its file>)`, `Deleted the history store <file name>` | The history was closed (`changes written`, `nothing to write` or `the stored file is kept`), or deleted with the integration. |
+| `History of ...ABCD unreadable (<error type>); starting empty` | The stored content was not a history; it is replaced and filled again. |
+| `History of ...ABCD unreadable (<error type>); the file is kept and nothing is saved in this run` | The file could not be read (read error or another version) and is left as it is. |
+| `History of ...ABCD: 1 unusable entries dropped` | Single stored records could not be used; they are asked again. |
+| `Record list of ...ABCD unreadable: <error type>` | The list of past cleans held by core could not be read. |
+| `A clean history listener failed` | A subscriber of the history raised an error (logged with details, also without debug logging). |
 | `A live clean listener failed` | An entity or websocket subscriber raised an error (logged with details, also without debug logging). |
 | `Card bundle roborock-dashboard-card.js not found; the dashboard card will not load (release builds include it)` | Warning: the integration was installed without the built card. |
 | `Registering the card resource <url>`, `Updating the card resource to <url>`, `Card resource <url> is already registered` | The card resource was added, updated or found. |
@@ -69,9 +93,9 @@ Open an issue at <https://github.com/infy1995/roborock-dashboard/issues> with:
 - what happened and what you expected, and the relevant log lines.
 
 The integration's log lines do not include tokens or your account email and
-shorten vacuum ids. They can still contain entity ids (which may include the
-name you gave the vacuum), and a downloaded log or an error traceback can hold
-more. Check everything before attaching it and remove tokens, your account email
-and maps.
+shorten vacuum ids; the history files carry a hash instead of the id. The log
+lines can still contain entity ids (which may include the name you gave the
+vacuum), and a downloaded log or an error traceback can hold more. Check
+everything before attaching it and remove tokens, your account email and maps.
 
 For security reports see [SECURITY.md](../SECURITY.md).

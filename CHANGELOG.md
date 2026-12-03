@@ -11,16 +11,21 @@ changes bump the minor version.
 
 ### Added
 
-- Groundwork for the cleaning history: the integration can now understand the
-  full record of a finished clean, including details such as the number of
-  passes and the area covered with repeats. Nothing new shows up in Home
-  Assistant yet.
-- Groundwork for reading clean records: the integration can now tell which past
-  cleans the robot still keeps and ask the robot for the record of any one of
-  them. Nothing does so on its own yet, so your vacuum receives no new requests.
+- Clean history: the integration now keeps the records of finished cleans of
+  every vacuum in Home Assistant, including details such as the number of passes
+  and the area covered with repeats. It collects them gently, one record per
+  update of the core Roborock integration and only while the vacuum is not
+  cleaning, so the first fill takes a while (about 10 to 20 minutes of idle time
+  for 20 cleans). The history survives restarts and is deleted when you remove
+  the integration. No new entity or card view shows it yet.
+- The option "Cleans to keep per vacuum" now takes effect.
+- With debug logging on, the log shows what the clean history does and why it
+  is waiting; the messages are listed in the troubleshooting page.
 
 ### Changed
 
+- "Cleans to keep per vacuum" now defaults to 30, a little more than the robot
+  itself keeps (it was 100). A value you saved in the options stays.
 - Roborock Dashboard now requires Home Assistant 2026.12 or newer.
   Installations on an older Home Assistant stay on version 0.3.1.
 - The README offers only the Marketplace install button, as every supported

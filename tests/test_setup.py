@@ -1,5 +1,7 @@
+import asyncio
 import logging
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -20,6 +22,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.roborock_dashboard import CONFIG_SCHEMA
 from custom_components.roborock_dashboard.const import DOMAIN
 from custom_components.roborock_dashboard.entity import async_get_core_device
+from custom_components.roborock_dashboard.history import FAILURES, history_store_key
 from custom_components.roborock_dashboard.manager import (
     VacuumManager,
     async_get_managers,
@@ -590,6 +593,162 @@ async def test_removing_our_entry_leaves_the_core_device(
 
     assert dr.async_get(hass).async_get(device.id) is not None
     assert er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id) == []
+
+
+def _record_api(*ids: int) -> SimpleNamespace:
+    """A properties API whose robot keeps these records."""
+
+    async def send(command: str, params: Any) -> Any:
+        return [{"begin": params[0]}] if command == "get_clean_record" else {}
+
+    api = make_properties_api()
+    api.command.send.side_effect = send
+    api.clean_summary.records = list(ids)
+    return api
+
+
+async def _update(hass: HomeAssistant, *coordinators: Mock) -> None:
+    for coordinator in coordinators:
+        coordinator.poll()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+def _history_keys(hass_storage: dict[str, Any]) -> list[str]:
+    return sorted(k for k in hass_storage if k.startswith(f"{DOMAIN}.history."))
+
+
+async def test_entry_remembers_the_vacuums_with_a_history_without_reloading(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    core_entry = make_roborock_entry([_coordinator("a")])
+    with patch.object(
+        hass.config_entries, "async_reload", AsyncMock(return_value=True)
+    ) as reload_mock:
+        entry = await _setup_ours(hass)
+        _announce(hass, core_entry, _coordinator("b"))
+        await hass.async_block_till_done()
+    reload_mock.assert_not_awaited()
+    keys = [history_store_key("a"), history_store_key("b")]
+    assert entry.data == {"history_keys": keys}
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.data == {"history_keys": keys}
+
+
+async def test_reload_keeps_the_history_and_fetches_only_what_is_missing(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    api = _record_api(1_700_000_001, 1_700_000_002)
+    vacuum = _coordinator("a", properties_api=api)
+    make_roborock_entry([vacuum])
+    entry = await _setup_ours(hass)
+    await _update(hass, vacuum)
+
+    hass.config_entries.async_update_entry(entry, options={"retention_cleans": 50})
+    await hass.async_block_till_done()
+    history = entry.runtime_data[0].history
+    assert history.retention == 50
+    assert [r.begin for r in history.records()] == [1_700_000_002]
+    await _update(hass, vacuum)
+    await _update(hass, vacuum)
+    assert [call.args[1] for call in api.command.send.await_args_list] == [
+        [1_700_000_002],
+        [1_700_000_001],
+    ]
+
+
+async def test_removing_the_entry_deletes_the_histories(
+    hass: HomeAssistant, make_roborock_entry, hass_storage: dict[str, Any]
+) -> None:
+    vacuums = [
+        _coordinator(duid, properties_api=_record_api(1_700_000_001))
+        for duid in ("a", "b")
+    ]
+    make_roborock_entry(vacuums)
+    entry = await _setup_ours(hass)
+    await _update(hass, *vacuums)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert _history_keys(hass_storage) == sorted(
+        [history_store_key("a"), history_store_key("b")]
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await _update(hass, *vacuums)
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert _history_keys(hass_storage) == []
+
+
+@pytest.mark.parametrize(
+    ("listed", "left"),
+    [
+        (["gone", "never_saved"], ["other"]),
+        ([], ["gone", "other"]),
+    ],
+)
+async def test_removing_an_entry_that_is_not_loaded(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    listed: list[str],
+    left: list[str],
+) -> None:
+    for duid in ("gone", "other"):
+        key = history_store_key(duid)
+        hass_storage[key] = {"version": 1, "key": key, "data": {}}
+    data = {"history_keys": [history_store_key(d) for d in listed]} if listed else {}
+    entry = MockConfigEntry(domain=DOMAIN, data=data)
+    entry.add_to_hass(hass)
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert _history_keys(hass_storage) == sorted(history_store_key(d) for d in left)
+
+
+async def test_removing_the_entry_forgets_failed_records(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    api = _record_api(1_700_000_001)
+    api.command.send.side_effect = TimeoutError
+    vacuum = _coordinator("a", properties_api=api)
+    make_roborock_entry([vacuum])
+    entry = await _setup_ours(hass)
+    await _update(hass, vacuum)
+    assert hass.data[FAILURES][history_store_key("a")]
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert history_store_key("a") not in hass.data[FAILURES]
+
+    await _setup_ours(hass)  # added again: the record is asked at once
+    await _update(hass, vacuum)
+    assert api.command.send.await_count == 2
+
+
+async def test_vacuum_announced_while_we_unload_is_not_attached(
+    hass: HomeAssistant, make_roborock_entry, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="custom_components.roborock_dashboard")
+    core_entry = make_roborock_entry([])
+    entry = await _setup_ours(hass)
+    managers = entry.runtime_data
+    unload_platforms = hass.config_entries.async_unload_platforms
+
+    async def announce_meanwhile(*args: Any) -> bool:
+        _announce(hass, core_entry, _coordinator("duid-late-1234"))
+        await asyncio.sleep(0)
+        return await unload_platforms(*args)
+
+    with patch.object(
+        hass.config_entries, "async_unload_platforms", announce_meanwhile
+    ):
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert managers == []
+    assert "Coordinator ...1234 announced while unloading; skipping" in caplog.text
 
 
 async def test_a_device_of_another_integration_is_not_the_core_device(

@@ -69,6 +69,7 @@ class FakeCoordinator:
         self.duid = duid
         self.device_info = core_device_info(duid, name)
         self.properties_api = properties_api
+        self.last_update_success = True
         self.listeners: list[Callable[[], None]] = []
         self.unsubscribed = 0
 
@@ -98,6 +99,7 @@ def make_properties_api(
     return SimpleNamespace(
         status=status if status is not None else FakeStatus(),
         command=SimpleNamespace(send=AsyncMock(return_value={})),
+        clean_summary=SimpleNamespace(records=None),
         device_features=SimpleNamespace(
             is_clean_time_line_supported=live,
             is_clean_history_time_line_supported=False,

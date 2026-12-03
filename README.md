@@ -57,9 +57,10 @@ type: custom:roborock-dashboard-card
 ## Privacy
 
 The integration reads the data the core Roborock integration holds for your
-vacuums and asks the robot for its live clean timeline over core's connection.
-It stores no tokens or credentials, contacts no service of its own and passes
-your data to nobody.
+vacuums and asks the robot for its live clean timeline and its records of past
+cleans over core's connection. It keeps those records in your Home Assistant,
+stores no tokens or credentials, contacts no service of its own and passes your
+data to nobody.
 
 ## Documentation
 

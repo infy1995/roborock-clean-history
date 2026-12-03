@@ -25,6 +25,8 @@ from .const import (
     DEFAULT_LIVE_INTERVAL,
     DEFAULT_RETENTION,
     DOMAIN,
+    MAX_RETENTION,
+    MIN_RETENTION,
     ROBOROCK_DOMAIN,
 )
 
@@ -82,7 +84,7 @@ class DashboardOptionsFlow(OptionsFlow):
                 vol.Required(
                     CONF_RETENTION,
                     default=options.get(CONF_RETENTION, DEFAULT_RETENTION),
-                ): _number(10, 1000, "cleans"),
+                ): _number(MIN_RETENTION, MAX_RETENTION, "cleans"),
                 vol.Required(
                     CONF_LIVE_INTERVAL,
                     default=options.get(CONF_LIVE_INTERVAL, DEFAULT_LIVE_INTERVAL),

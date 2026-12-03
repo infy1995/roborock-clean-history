@@ -15,16 +15,22 @@ from roborock import RoborockInCleaning, RoborockStateCode
 
 from .const import (
     CONF_LIVE_INTERVAL,
+    CONF_RETENTION,
     DEFAULT_LIVE_INTERVAL,
+    DEFAULT_RETENTION,
     DOMAIN,
     LIVE_TAIL_MAX_SECONDS,
     LIVE_TAIL_QUIET_SECONDS,
     MAX_LIVE_INTERVAL,
+    MAX_RETENTION,
     MIN_LIVE_INTERVAL,
+    MIN_RETENTION,
     THROTTLE_SLACK_SECONDS,
 )
+from .history import CleanHistory
 from .parsing import CleanTimeline, CleanTimelineEvent, CleanTimelineEventType
 from .source import CleanDataSource, RawCommandSource
+from .util import short_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -44,17 +50,6 @@ _DOCK_ACTIVITY_STATES = frozenset(
 )
 
 type LiveListener = Callable[[LiveClean, tuple[CleanTimelineEvent, ...]], None]
-
-
-def short_id(duid: str) -> str:
-    """Return a short, non-secret label for a device id.
-
-    Only the last 4 characters of a longer id are shown; an id of 4 characters
-    or fewer is fully masked.
-    """
-    if len(duid) <= 4:
-        return "***"
-    return f"...{duid[-4:]}"
 
 
 def _read(obj: Any, name: str) -> Any:
@@ -129,12 +124,15 @@ class VacuumManager:
         self.coordinator = coordinator
         self.duid: str = coordinator.duid
         self.source: CleanDataSource = RawCommandSource(coordinator.properties_api)
+        self.history = CleanHistory(hass, self.duid, self.source, self.retention)
         self.live = LiveClean(**self._status_fields())
         self._listeners: list[LiveListener] = []
         self._unsubscribe_updates: Callable[[], None] | None = None
         self._stopped = False
         # The one refresh in flight, if any (a request per vacuum at a time).
         self._task: asyncio.Task[None] | None = None
+        # The history request in flight, if any; never alongside a refresh.
+        self._history_task: asyncio.Task[Any] | None = None
         # Set when an attempt starts, so failed attempts are throttled too.
         self._last_refresh: float | None = None
         self._was_active = False
@@ -153,18 +151,33 @@ class VacuumManager:
 
     @property
     def live_interval(self) -> int:
-        """Minimum seconds between live timeline requests, from the options.
+        """Minimum seconds between live timeline requests, from the options."""
+        return self._int_option(
+            CONF_LIVE_INTERVAL,
+            DEFAULT_LIVE_INTERVAL,
+            MIN_LIVE_INTERVAL,
+            MAX_LIVE_INTERVAL,
+        )
+
+    @property
+    def retention(self) -> int:
+        """Number of past cleans the history keeps, from the options."""
+        return self._int_option(
+            CONF_RETENTION, DEFAULT_RETENTION, MIN_RETENTION, MAX_RETENTION
+        )
+
+    def _int_option(self, key: str, default: int, minimum: int, maximum: int) -> int:
+        """Read a number option.
 
         The number selector stores floats, so the option is cast to ``int``;
         a missing or unusable value falls back to the default, and the result
         is kept within the range the options form offers.
         """
-        raw = self.entry.options.get(CONF_LIVE_INTERVAL, DEFAULT_LIVE_INTERVAL)
         try:
-            seconds = int(raw)
+            value = int(self.entry.options.get(key, default))
         except (TypeError, ValueError, OverflowError):
-            seconds = DEFAULT_LIVE_INTERVAL
-        return max(MIN_LIVE_INTERVAL, min(MAX_LIVE_INTERVAL, seconds))
+            value = default
+        return max(minimum, min(maximum, value))
 
     def add_live_listener(self, listener: LiveListener) -> Callable[[], None]:
         """Call ``listener(live, new_events)`` after each live refresh.
@@ -201,11 +214,15 @@ class VacuumManager:
         }
 
     async def async_start(self) -> None:
-        """Subscribe to core's updates; take the baseline in the background.
+        """Load the history, then subscribe to core's updates.
 
-        The coordinator calls its listeners after every poll and for every
-        device push; the status trait itself only reports pushes.
+        The timeline baseline of a running clean is taken in the background. The
+        coordinator calls its listeners after every poll and for every device
+        push; the status trait itself only reports pushes.
         """
+        if self._stopped:
+            return
+        await self.history.async_load()
         if self._stopped:
             return
         self._unsubscribe_updates = self.coordinator.async_add_listener(self._on_update)
@@ -229,6 +246,7 @@ class VacuumManager:
                 # A new clean must not inherit the previous clean's events, so
                 # abandon a request that would still deliver them.
                 self._cancel_refresh()
+                self._cancel_history("new clean")
                 self._final_pending = False
                 self._tail = None
                 self.live = replace(
@@ -254,6 +272,8 @@ class VacuumManager:
             if changed:
                 self._notify(())
             self._schedule()
+            self.history.async_observe()
+            self._schedule_history()
         except Exception as err:  # never raise into core
             _LOGGER.debug(
                 "Status update of %s ignored: %s",
@@ -305,6 +325,8 @@ class VacuumManager:
             return None
         self._last_refresh = now
         self._final_pending = False
+        # One request per vacuum at a time, and the timeline goes first.
+        self._cancel_history("timeline read")
         task = self.entry.async_create_background_task(
             self.hass, self._refresh(), f"{DOMAIN} live timeline {short_id(self.duid)}"
         )
@@ -329,6 +351,52 @@ class VacuumManager:
             # The clean or its tail ended while this request was running: take
             # the closing events now instead of waiting for another update.
             self._schedule()
+
+    def _schedule_history(self) -> None:
+        """Let the history send one request, if one is due and the robot is free.
+
+        Only core updates call this: not during a clean or the tail after it, not
+        while another request is in flight, and not when core's update failed.
+        """
+        if self.live.active:
+            reason = "clean active"
+        elif self._tail is not None:
+            reason = "dock tail"
+        elif self._task is not None:
+            reason = "timeline request in flight"
+        elif self._history_task is not None:
+            reason = "record request in flight"
+        elif _read(self.coordinator, "last_update_success") is False:
+            # The robot is likely unreachable; do not spend one of the attempts.
+            reason = "last core update failed"
+        else:
+            if self.history.async_next_due() is not None:
+                self._start_history()
+            return
+        self.history.async_note_wait(reason)
+
+    def _start_history(self) -> None:
+        task = self.entry.async_create_background_task(
+            self.hass,
+            self.history.async_fetch_next(),
+            f"{DOMAIN} clean history {short_id(self.duid)}",
+        )
+        if not task.done():
+            self._history_task = task
+            task.add_done_callback(self._history_done)
+
+    def _cancel_history(self, reason: str) -> None:
+        """Abandon the history request in flight; the record is asked again."""
+        task, self._history_task = self._history_task, None
+        if task is not None:
+            _LOGGER.debug(
+                "Abandoning the record request of %s: %s", short_id(self.duid), reason
+            )
+            task.cancel()
+
+    def _history_done(self, task: asyncio.Task[Any]) -> None:
+        if self._history_task is task:
+            self._history_task = None
 
     async def _refresh(self) -> None:
         """Fetch the live timeline and publish it; failures keep the old state."""
@@ -391,10 +459,12 @@ class VacuumManager:
         unsubscribe, self._unsubscribe_updates = self._unsubscribe_updates, None
         if unsubscribe is not None:
             unsubscribe()
-        task = self._task
+        tasks = {task for task in (self._task, self._history_task) if task}
         self._cancel_refresh()
-        if task is not None:
-            await asyncio.wait({task})
+        self._cancel_history("stop")
+        if tasks:
+            await asyncio.wait(tasks)
+        await self.history.async_stop()
         _LOGGER.debug("Manager for %s stopped", short_id(self.duid))
 
 

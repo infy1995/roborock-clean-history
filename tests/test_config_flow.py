@@ -73,7 +73,7 @@ async def test_options_flow_defaults(hass: HomeAssistant) -> None:
     entry = await _options_entry(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     defaults = {str(key): key.default() for key in result["data_schema"].schema}
-    assert defaults == {CONF_RETENTION: 100, CONF_LIVE_INTERVAL: 15}
+    assert defaults == {CONF_RETENTION: 30, CONF_LIVE_INTERVAL: 15}
 
 
 async def test_options_flow_defaults_follow_saved_options(hass: HomeAssistant) -> None:
