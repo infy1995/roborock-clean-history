@@ -9,6 +9,13 @@ changes bump the minor version.
 
 ## [Unreleased]
 
+### Added
+
+- Groundwork for the cleaning history: the integration can now understand the
+  full record of a finished clean, including details such as the number of
+  passes and the area covered with repeats. Nothing new shows up in Home
+  Assistant yet.
+
 ### Fixed
 
 - No more deprecation warning on Home Assistant 2026.12.
