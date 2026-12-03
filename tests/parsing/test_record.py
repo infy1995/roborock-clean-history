@@ -34,11 +34,6 @@ def _fixture(name: str) -> list[dict[str, Any]]:
     return json.loads(FIXTURE.read_text(encoding="utf-8"))[name]
 
 
-def _unknown(enum: type) -> object:
-    # Older python-roborock releases lack `unknown` on some of these enums.
-    return getattr(enum, "unknown", None)
-
-
 def test_parse_saros_record() -> None:
     record = parse_record_response(_fixture("saros_zone_routine_second"))
     assert record == CleanRecordDetail(
@@ -223,9 +218,9 @@ def test_unknown_enum_values_do_not_raise(caplog: pytest.LogCaptureFixture) -> N
         ]
     )
     assert record.begin == 1
-    assert record.start_type == _unknown(RoborockStartType)
-    assert record.clean_type == _unknown(RoborockCleanType)
-    assert record.finish_reason == _unknown(RoborockFinishReason)
+    assert record.start_type is RoborockStartType.unknown
+    assert record.clean_type is RoborockCleanType.unknown
+    assert record.finish_reason is RoborockFinishReason.unknown
     assert record.raw_start_type == 987_654
     assert record.raw_clean_type == 987_654
     assert record.raw_finish_reason == 987_654

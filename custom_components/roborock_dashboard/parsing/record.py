@@ -2,10 +2,10 @@
 
 The core fields follow python-roborock's `CleanRecordConverter` (as of 7.26.1),
 and a multi-phase merge also sums `cleaned_area` and `wash_time` and keeps the
-first `task_id`. They are mirrored here, not reused: older releases merge
-multi-phase cleans differently, and the library logs rejected values and unknown
-codes. Unlike the library, a record without a positive `begin` timestamp is
-rejected. Never logs or echoes payloads.
+first `task_id`. They are mirrored here, not reused: the library's record has
+neither the extra fields nor the raw codes, and it logs unknown codes. Unlike the
+library, a record without a positive `begin` timestamp is rejected. Never logs or
+echoes payloads.
 """
 
 from dataclasses import asdict, dataclass, fields, replace
@@ -165,9 +165,8 @@ def _enum(enum: type[IntEnum], code: int | None) -> IntEnum | None:
         return None
     if any(member.value == code for member in enum):
         return enum(code)
-    # Calling the enum with an unlisted code would log a warning, and releases
-    # without an `unknown` member would answer with an unrelated one.
-    return getattr(enum, "unknown", None)
+    # Calling the enum with an unlisted code would log a warning.
+    return enum["unknown"]
 
 
 def _square_meters(area: int | None) -> float | None:

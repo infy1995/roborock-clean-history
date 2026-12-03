@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from urllib.parse import unquote
@@ -22,9 +23,18 @@ def test_readme_logo_files_exist() -> None:
 
 
 def test_readme_my_home_assistant_links() -> None:
-    """Both install buttons point at this repository; there is no setup button."""
+    """The only install button opens this repository in the Marketplace."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     query = "?owner=infy1995&repository=roborock-dashboard&category=integration"
-    for redirect in ("hacs_repository", "marketplace_repository"):
-        assert f"https://my.home-assistant.io/redirect/{redirect}/{query})" in readme
-    assert "config_flow_start" not in readme
+    redirect = "https://my.home-assistant.io/redirect/"
+    assert f"{redirect}marketplace_repository/{query})" in readme
+    assert readme.count(redirect) == 1
+
+
+def test_readme_states_the_minimum_home_assistant() -> None:
+    """The requirement in the README is the one in hacs.json."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    hacs = json.loads((ROOT / "hacs.json").read_text(encoding="utf-8"))
+    minimum = hacs["homeassistant"]
+    assert minimum == "2026.12.0"
+    assert f"- Home Assistant {minimum.removesuffix('.0')} or newer." in readme
