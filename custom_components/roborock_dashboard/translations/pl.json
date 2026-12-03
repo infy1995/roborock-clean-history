@@ -20,8 +20,8 @@
           "live_refresh_seconds": "Interwał odświeżania na żywo"
         },
         "data_description": {
-          "retention_cleans": "Starsze sprzątania ponad tę liczbę są usuwane z historii (od 10 do 1000).",
-          "live_refresh_seconds": "Jak często odświeżać mapę na żywo, gdy odkurzacz sprząta, w sekundach (od 5 do 120)."
+          "retention_cleans": "Liczba minionych sprzątań do zachowania (wykorzysta ją historia sprzątań, która pojawi się w późniejszej wersji). Od 10 do 1000.",
+          "live_refresh_seconds": "Minimalna liczba sekund między odczytami osi czasu sprzątania na żywo, gdy odkurzacz sprząta (od 5 do 120)."
         }
       }
     }

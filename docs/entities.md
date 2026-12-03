@@ -170,5 +170,5 @@ Dashboard). Saving reloads the integration.
 
 | Option | Range | Default | What it does |
 | --- | --- | --- | --- |
-| Cleans to keep per vacuum | 10 to 1000 cleans | 100 | Meant for the clean history: older cleans will be removed from it. The history is not available yet, so this has no effect today. |
-| Live refresh interval | 5 to 120 seconds | 15 | The shortest time between two reads of the clean timeline of a vacuum while it is read (see [When the timeline is read](#when-the-timeline-is-read)). |
+| Cleans to keep per vacuum | 10 to 1000 cleans | 100 | Number of past cleans to keep. It is used by the clean history, coming in a later version, so it has no effect today. |
+| Live refresh interval | 5 to 120 seconds | 15 | Minimum seconds between live clean timeline reads while the vacuum cleans. It also applies while the dock finishes; the exceptions are listed under [When the timeline is read](#when-the-timeline-is-read). |

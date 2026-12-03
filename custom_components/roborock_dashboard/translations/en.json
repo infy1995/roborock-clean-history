@@ -20,8 +20,8 @@
           "live_refresh_seconds": "Live refresh interval"
         },
         "data_description": {
-          "retention_cleans": "Older cleans beyond this number are removed from the history (10 to 1000).",
-          "live_refresh_seconds": "How often the live map is refreshed while a vacuum is cleaning, in seconds (5 to 120)."
+          "retention_cleans": "Number of past cleans to keep (used by the clean history, coming in a later version). From 10 to 1000.",
+          "live_refresh_seconds": "Minimum seconds between live clean timeline reads while the vacuum cleans (5 to 120)."
         }
       }
     }
