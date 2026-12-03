@@ -43,8 +43,9 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `History of ...ABCD: first fill finished, 20 cached` | No record of the silent backlog is left to fetch. |
 | `History of ...ABCD: 2 records beyond the retention of 30 pruned` | The oldest records were dropped from the history. |
 | `History of ...ABCD: writing 20 records` | The history is being saved. |
-| `History of ...ABCD stopped`, `Deleted the history store <file name>` | The history was closed, or deleted with the integration. |
-| `History of ...ABCD unreadable (<error type>); starting empty` | The stored history could not be used and is filled again. |
+| `History of ...ABCD stopped (<what happened to its file>)`, `Deleted the history store <file name>` | The history was closed (`changes written`, `nothing to write` or `the stored file is kept`), or deleted with the integration. |
+| `History of ...ABCD unreadable (<error type>); starting empty` | The stored content was not a history; it is replaced and filled again. |
+| `History of ...ABCD unreadable (<error type>); the file is kept and nothing is saved in this run` | The file could not be read (read error or another version) and is left as it is. |
 | `History of ...ABCD: 1 unusable entries dropped` | Single stored records could not be used; they are asked again. |
 | `Record list of ...ABCD unreadable: <error type>` | The list of past cleans held by core could not be read. |
 | `A clean history listener failed` | A subscriber of the history raised an error (logged with details, also without debug logging). |

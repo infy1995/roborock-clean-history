@@ -1,6 +1,7 @@
 """The per-vacuum clean history: cache, gentle backfill and persistence."""
 
 import asyncio
+import copy
 import hashlib
 import logging
 from datetime import timedelta
@@ -10,6 +11,7 @@ from typing import Any
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 from roborock import RoborockStateCode
 
@@ -406,38 +408,109 @@ async def test_the_failed_record_of_the_first_fill_stays_silent(
     await history.async_stop()
 
 
+def ours(caplog: pytest.LogCaptureFixture, text: str) -> list[logging.LogRecord]:
+    return [
+        r
+        for r in caplog.records
+        if r.name.startswith(PACKAGE) and text in r.getMessage()
+    ]
+
+
 @pytest.mark.parametrize(
-    "stored",
+    "data",
     [
-        {"version": 1, "data": ["foreign"]},
-        {"version": 1, "data": "text"},
-        {"version": 1, "data": {}},
-        {"version": 1, "data": {"records": {}, "known": []}},
-        {"version": 1, "data": {"records": [], "known": 7}},
-        {"version": 1},
-        {"version": 99, "data": {"records": [], "known": []}},
-        {"version": 0, "data": {"records": [], "known": []}},
+        ["foreign"],
+        "text",
+        {},
+        {"records": {}, "known": []},
+        {"records": [], "known": 7},
     ],
 )
-async def test_unusable_store_starts_empty(
+async def test_a_foreign_content_is_replaced_by_a_new_history(
     hass: HomeAssistant,
     hass_storage: dict[str, Any],
     caplog: pytest.LogCaptureFixture,
-    stored: dict[str, Any],
+    data: Any,
 ) -> None:
-    hass_storage[KEY] = {"key": KEY, "minor_version": 1} | stored
+    hass_storage[KEY] = {"key": KEY, "version": 1, "minor_version": 1, "data": data}
     source = FakeRecords(BASE)
     history = await load(hass, source)
     calls = listen(history)
     assert history.records() == []
-    ours = [r for r in caplog.records if r.name.startswith(PACKAGE)]
-    unreadable = [r for r in ours if "starting empty" in r.getMessage()]
-    assert [r.levelno for r in unreadable] == [logging.DEBUG]
-    assert [r for r in ours if r.levelno >= logging.WARNING] == []
+    assert [r.levelno for r in ours(caplog, "starting empty")] == [logging.DEBUG]
+    assert [r for r in ours(caplog, "") if r.levelno >= logging.WARNING] == []
     await drain(history)
     assert calls == [([BASE], True)]
     await history.async_stop()
     assert stored_ids(hass_storage) == [BASE]
+
+
+async def assert_kept_and_never_written(
+    hass: HomeAssistant,
+    caplog: pytest.LogCaptureFixture,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Run a history over a store that cannot be read."""
+    source = FakeRecords(*ids(2))
+    history = await load(hass, source, retention=10)
+    calls = listen(history)
+    assert history.records() == []
+    await drain(history, 3)
+    await fire_save_delay(hass, freezer)
+    # The history works in memory for this run, silently as a new one.
+    assert cached(history) == list(reversed(ids(2)))
+    assert [silent for _, silent in calls] == [True, True]
+    await history.async_stop()
+    unreadable = ours(caplog, "unreadable")
+    assert [r.levelno for r in unreadable] == [logging.DEBUG]
+    assert "the file is kept and nothing is saved" in unreadable[0].getMessage()
+    assert ours(caplog, "writing") == []
+    assert ours(caplog, "stopped (the stored file is kept)")
+    assert [r for r in ours(caplog, "") if r.levelno >= logging.WARNING] == []
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        {"version": 99, "data": {"records": [], "known": [], "new": 1}},
+        {"version": 0, "data": {"records": [], "known": []}},
+        {"version": 1},
+    ],
+)
+async def test_a_store_of_another_version_is_not_overwritten(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+    freezer: FrozenDateTimeFactory,
+    stored: dict[str, Any],
+) -> None:
+    hass_storage[KEY] = {"key": KEY, "minor_version": 1} | stored
+    before = copy.deepcopy(hass_storage[KEY])
+    await assert_kept_and_never_written(hass, caplog, freezer)
+    assert hass_storage[KEY] == before
+
+
+async def test_a_store_that_cannot_be_read_is_not_overwritten(
+    hass: HomeAssistant,
+    caplog: pytest.LogCaptureFixture,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    writes: list[str] = []
+
+    async def failing_load(self: Any) -> None:
+        raise HomeAssistantError("disk")
+
+    async def save(self: Any, data: Any) -> None:
+        writes.append("save")
+
+    monkeypatch.setattr(history_module.Store, "async_load", failing_load)
+    monkeypatch.setattr(history_module.Store, "async_save", save)
+    monkeypatch.setattr(
+        history_module.Store, "async_delay_save", lambda *args: writes.append("delay")
+    )
+    await assert_kept_and_never_written(hass, caplog, freezer)
+    assert writes == []
 
 
 async def test_unusable_entries_are_dropped_and_the_rest_is_kept(
@@ -501,15 +574,30 @@ async def test_stop_writes_the_pending_save_at_once(
     assert KEY not in hass_storage
 
 
-async def test_an_unchanged_history_is_not_written_again(
+async def test_stop_writes_nothing_when_nothing_changed(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    history = await load(hass, FakeRecords(BASE))
+    await history.async_fetch_next()
+    await fire_save_delay(hass, freezer)  # written by the delayed save
+    del hass_storage[KEY]
+    await history.async_stop()
+    assert KEY not in hass_storage
+    assert ours(caplog, "stopped (nothing to write)")
+
+
+async def test_a_reload_without_changes_writes_nothing(
     hass: HomeAssistant, hass_storage: dict[str, Any]
 ) -> None:
     history = await load(hass, FakeRecords(BASE))
     await history.async_stop()
-    del hass_storage[KEY]
-    history = await load(hass, FakeRecords())
+    hass_storage[KEY]["data"]["mark"] = 1  # a write would drop it
+    history = await load(hass, FakeRecords(BASE))
     await history.async_stop()
-    assert KEY not in hass_storage
+    assert hass_storage[KEY]["data"]["mark"] == 1
 
 
 async def test_stop_during_a_fetch_leaves_no_task_and_writes_nothing_after(
@@ -989,7 +1077,7 @@ async def test_a_first_fill_is_traceable_in_the_log(
         ": 0 records missing",
         ": first fill finished, 2 cached",
         ": writing 2 records",
-        "stopped",
+        "stopped (changes written)",
     ]
 
     caplog.clear()
@@ -1004,7 +1092,7 @@ async def test_a_first_fill_is_traceable_in_the_log(
         f": record {BASE + 3} fetched (new), 3 cached",
         ": 0 records missing",
         ": writing 3 records",
-        "stopped",
+        "stopped (changes written)",
     ]
 
 

@@ -102,7 +102,10 @@ class CleanHistory:
         self._request: asyncio.Task[CleanRecordDetail] | None = None
         self._loaded = False
         self._stopped = False
-        self._save_requested = False
+        # Set when the store could not be read: its file is then left alone.
+        self._read_only = False
+        # Whether there are changes that have not been handed to the store.
+        self._dirty = False
         # What was last logged, so that idle updates do not repeat a line.
         self._logged_missing: int | None = None
         self._logged_wait: str | None = None
@@ -115,17 +118,25 @@ class CleanHistory:
         return self._loaded and not self._stopped
 
     async def async_load(self) -> None:
-        """Read the cache; unusable content gives an empty history."""
+        """Read the cache.
+
+        Content that is not a history is replaced by an empty one. A store that
+        cannot be read at all (a read error, another version) keeps its file: the
+        history of this run starts empty and is not saved.
+        """
         try:
             data = await self._store.async_load()
-            if data is not None:
-                self._restore(data)
         except Exception as err:
+            self._read_only = True
             _LOGGER.debug(
-                "History of %s unreadable (%s); starting empty",
+                "History of %s unreadable (%s); the file is kept and nothing is "
+                "saved in this run",
                 short_id(self.duid),
                 type(err).__name__,
             )
+        else:
+            if data is not None:
+                self._take_over(data)
         if self._stopped:
             return
         self._loaded = True
@@ -138,6 +149,16 @@ class CleanHistory:
         if self._prune():
             self._save()
         self.async_observe()
+
+    def _take_over(self, data: Any) -> None:
+        try:
+            self._restore(data)
+        except Exception as err:
+            _LOGGER.debug(
+                "History of %s unreadable (%s); starting empty",
+                short_id(self.duid),
+                type(err).__name__,
+            )
 
     def _restore(self, data: Any) -> None:
         """Take over stored data; raise if it is not a history at all."""
@@ -288,11 +309,15 @@ class CleanHistory:
         if (request := self._request) is not None:
             request.cancel()
             await asyncio.wait({request})
-        if self._save_requested:
-            self._save_requested = False
-            # Replaces a pending delayed save and waits for a running one.
+        if self._read_only:
+            outcome = "the stored file is kept"
+        elif self._dirty:
+            # Replaces the pending delayed save.
             await self._store.async_save(self._data())
-        _LOGGER.debug("History of %s stopped", short_id(self.duid))
+            outcome = "changes written"
+        else:
+            outcome = "nothing to write"
+        _LOGGER.debug("History of %s stopped (%s)", short_id(self.duid), outcome)
 
     def _listed(self) -> list[int]:
         try:
@@ -471,11 +496,14 @@ class CleanHistory:
         return bool(excess)
 
     def _save(self) -> None:
-        self._save_requested = True
+        if self._read_only:
+            return
+        self._dirty = True
         self._store.async_delay_save(self._data, HISTORY_SAVE_DELAY)
 
     def _data(self) -> dict[str, Any]:
         """Return what is written to the store; called when it is written."""
+        self._dirty = False
         _LOGGER.debug(
             "History of %s: writing %d records",
             short_id(self.duid),

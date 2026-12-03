@@ -3,6 +3,8 @@
 DOMAIN = "roborock_dashboard"
 ROBOROCK_DOMAIN = "roborock"
 
+# Version of the history stores. A store of another version is left untouched, so
+# raising this needs a migration for the existing files.
 STORAGE_VERSION = 1
 
 CONF_RETENTION = "retention_cleans"

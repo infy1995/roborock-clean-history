@@ -198,12 +198,19 @@ How it is stored:
   says. This can be more than the robot keeps: records the robot has dropped
   stay until newer ones push them out. Lowering the option deletes the oldest
   ones.
-- Changes are written a few seconds after they happen, and when the integration
-  is reloaded.
+- Changes are written a few seconds after they happen; changes still waiting
+  are written when the integration is unloaded or reloaded.
 - Removing the integration deletes the histories. Removing a vacuum from the
   core integration does not.
-- If a file cannot be used, the history of that vacuum starts empty and is
-  filled again.
+- A file whose content is not a history is replaced: the history of that vacuum
+  starts empty and is filled again.
+- A file that cannot be read (for example a disk error, or a file written by a
+  newer version of the integration) is left as it is. The history of that vacuum
+  then starts empty, and nothing of it is saved until a later start can read the
+  file.
+- Home Assistant keeps a copy of a file it cannot parse, with `.corrupt` and the
+  time added to its name, and starts a new one. Removing the integration does not
+  delete that copy.
 
 ## Robot support
 
