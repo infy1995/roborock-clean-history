@@ -20,8 +20,10 @@ goes into this file.
   confirmation design, agreed before it is implemented.
 - No second connection and no account or credentials of our own: reads go over
   the core Roborock integration's objects.
-- No polling timers of our own: work is triggered by core's updates. Requests
-  to a robot stay few, and a vacuum has at most one in flight.
+- No polling timers of our own: work is triggered by core's updates. A
+  user-initiated websocket request may also fetch one missing record on demand,
+  under the same gates as background reads. Requests to a robot stay few, and a
+  vacuum has at most one in flight.
 - Do not put device ids into anything persisted (store keys and contents, entry
   data); use a hash. The one existing exception is the entity `unique_id`, which
   contains the full device id (`duid`) and must not be changed.
