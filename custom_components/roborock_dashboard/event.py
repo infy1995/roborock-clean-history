@@ -12,7 +12,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import DashboardConfigEntry
 from .entity import DashboardEntity, LiveDashboardEntity, async_add_manager_entities
-from .history import HistoryEntry
+from .history import COMPLETED, INTERRUPTED, HistoryEntry
 from .manager import LiveClean, VacuumManager
 from .parsing import CleanTimelineEvent, CleanTimelineEventType
 from .util import short_id
@@ -20,8 +20,6 @@ from .util import short_id
 _LOGGER = logging.getLogger(__name__)
 
 EVENT_TYPES = [t.name for t in CleanTimelineEventType]
-COMPLETED = "completed"
-INTERRUPTED = "interrupted"
 
 
 async def async_setup_entry(
@@ -99,7 +97,7 @@ class CleanFinishedEventEntity(DashboardEntity, EventEntity):
                     entry.record_id,
                 )
                 continue
-            event_type = COMPLETED if entry.record.complete == 1 else INTERRUPTED
+            event_type = entry.result
             self._trigger_event(event_type, entry.summary())
             # One state change per record, so automations see every one.
             self.async_write_ha_state()

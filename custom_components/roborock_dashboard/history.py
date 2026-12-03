@@ -34,6 +34,10 @@ from .util import short_id
 
 _LOGGER = logging.getLogger(__name__)
 
+# The two outcomes of a finished clean.
+COMPLETED = "completed"
+INTERRUPTED = "interrupted"
+
 # Failed record requests per history store: id -> (attempts, time of the last one).
 # Kept for the Home Assistant run, so a reload does not reset the retry limit.
 FAILURES: HassKey[dict[str, dict[int, tuple[int, float]]]] = HassKey(
@@ -56,6 +60,14 @@ class HistoryEntry:
         """Sort key: when the clean began; the id only settles equal begins."""
         # A cached record always has a begin.
         return (self.record.begin or 0, self.record_id)
+
+    @property
+    def result(self) -> str:
+        """How the clean ended: ``COMPLETED``, else ``INTERRUPTED``.
+
+        A record that does not say it is complete counts as interrupted.
+        """
+        return COMPLETED if self.record.complete == 1 else INTERRUPTED
 
     def summary(self) -> dict[str, object]:
         """Return the record in short, as plain JSON.

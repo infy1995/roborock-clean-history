@@ -28,11 +28,19 @@ DEFAULT_HISTORY_LIMIT = 50
 ERR_UNAVAILABLE = "unavailable"
 
 
+def summary_payload(entry: HistoryEntry) -> dict[str, object]:
+    """Return a clean in short: its summary and how it ended.
+
+    The "Clean finished" entity gives the latter as its event type.
+    """
+    return entry.summary() | {"result": entry.result}
+
+
 def history_payload(history: CleanHistory, limit: int) -> dict[str, Any]:
     """Return the newest cached cleans in short, by when they began."""
     entries = sorted(history.entries(), key=lambda e: e.begin_order, reverse=True)
     return {
-        "records": [entry.summary() for entry in entries[:limit]],
+        "records": [summary_payload(entry) for entry in entries[:limit]],
         "total": len(entries),
         "complete": history.complete,
     }
@@ -47,7 +55,7 @@ def record_payload(entry: HistoryEntry) -> dict[str, Any]:
     # The summary gives these in readable units.
     for name in ("duration", "area", "cleaned_area"):
         del data[name]
-    return data | entry.summary()
+    return data | summary_payload(entry)
 
 
 def live_payload(live: LiveClean) -> dict[str, Any]:

@@ -36,6 +36,7 @@ SUMMARY_KEYS = {
     "error",
 }
 DETAIL_KEYS = SUMMARY_KEYS | {
+    "result",
     "complete",
     "dust_collection_status",
     "avoid_count",
@@ -82,6 +83,8 @@ class Robot:
         self.timeline_gate: asyncio.Event | None = None
         # The begin a record reports, if not the requested id.
         self.begins: dict[int, int] = {}
+        # The complete flag of a record, if not 1.
+        self.flags: dict[int, int | None] = {}
 
     async def send(self, command: str, params: Any) -> Any:
         if command != "get_clean_record":
@@ -105,7 +108,7 @@ class Robot:
                 "start_type": 2,
                 "clean_type": 1,
                 "finish_reason": 56,
-                "complete": 1,
+                "complete": self.flags.get(params[0], 1),
                 "error": 0,
                 "area_ids": [16, 17],
                 "duid": DUID,
@@ -204,6 +207,7 @@ async def test_history_lists_summaries_newest_first_with_limit(
         "clean_type": "all_zone",
         "finish_reason": "finished_cleaning_4",
         "error": 0,
+        "result": "completed",
     }
     limited = await vacuum.history(limit=2)
     assert [r["record_id"] for r in limited["records"]] == [first, third]
@@ -231,7 +235,30 @@ async def test_history_matches_the_clean_finished_attributes(
     await vacuum.poll()
     state = hass.states.get(entity_id(hass, "event", DUID, "clean_finished"))
     summary = (await vacuum.history())["records"][0]
-    assert summary == {key: state.attributes[key] for key in SUMMARY_KEYS}
+    expected = {key: state.attributes[key] for key in SUMMARY_KEYS}
+    assert summary == expected | {"result": state.attributes["event_type"]}
+
+
+@pytest.mark.parametrize(
+    ("flag", "outcome"),
+    [(1, "completed"), (0, "interrupted"), (None, "interrupted")],
+)
+async def test_each_clean_in_the_history_has_a_result(
+    hass: HomeAssistant, vacuum: Vacuum, flag: int | None, outcome: str
+) -> None:
+    first, second = ids(2)
+    vacuum.robot.flags = {second: flag}
+    vacuum.list(first)
+    await vacuum.poll()
+    vacuum.list(first, second)
+    await vacuum.poll()
+    history = await vacuum.history()
+    assert [r["result"] for r in history["records"]] == [outcome, "completed"]
+    assert history["complete"] is True  # the first fill, not a clean
+    state = hass.states.get(entity_id(hass, "event", DUID, "clean_finished"))
+    assert state.attributes["event_type"] == outcome
+    record = await vacuum.send("record", record_id=second)
+    assert record["result"]["result"] == outcome
 
 
 async def test_a_fill_with_a_given_up_record_is_complete(

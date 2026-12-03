@@ -84,7 +84,10 @@ Returns the finished cleans stored in the
 
 Each summary has `record_id` and the other
 [attributes of the "Clean finished" event](entities.md#clean-finished-event-entity),
-with the same values; one the robot did not report is null.
+with the same values; one the robot did not report is null. It also has
+`result`: `completed` or `interrupted`, the event type of that entity
+(`interrupted` also when the record does not say). Do not confuse it with the
+`complete` of the whole response, which is about the first fill.
 
 ```json
 {
@@ -98,7 +101,8 @@ with the same values; one the robot did not report is null.
   "start_type": "app",
   "clean_type": "all_zone",
   "finish_reason": "finished_cleaning",
-  "error": 0
+  "error": 0,
+  "result": "completed"
 }
 ```
 
