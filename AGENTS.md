@@ -1,0 +1,100 @@
+# Project rules
+
+Rules for everyone who changes or reviews this repository, people and coding
+agents alike. Read this file and [ARCHITECTURE.md](ARCHITECTURE.md) first.
+Commands for development, changelog entries and releases are in
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Keep these files up to date
+
+`AGENTS.md` and `ARCHITECTURE.md` are living files. A pull request that adds,
+removes or repurposes a module, changes the data flow or changes a rule updates
+them in the same pull request, and the reviewer checks it. A new lasting rule
+goes into this file.
+
+## Scope and safety
+
+- The integration only reads. It never changes anything on a vacuum.
+- `python-roborock` is the copy core ships. Send only read-only `get_*`
+  commands. Any future command that writes needs an explicit allowlist and
+  confirmation design, agreed before it is implemented.
+- No second connection and no account or credentials of our own: reads go over
+  the core Roborock integration's objects.
+- No polling timers of our own: work is triggered by core's updates. Requests
+  to a robot stay few, and a vacuum has at most one in flight.
+- Do not put device ids into anything persisted (store keys and contents, entry
+  data); use a hash. The one existing exception is the entity `unique_id`, which
+  contains the full device id (`duid`) and must not be changed.
+
+## Code
+
+- `parsing/` is shaped like a module of `python-roborock`: it imports nothing
+  from Home Assistant, follows the library's naming and types, and never logs or
+  echoes payloads.
+- Entities sit on the vacuum device that core registered and do not duplicate
+  what core's entities already show.
+- Never raise into core: a failure in a core callback is caught and logged, and
+  the old state is kept.
+- Follow the current Home Assistant. When a Home Assistant or `python-roborock`
+  change breaks the integration, or it needs something only a newer release has,
+  raise the minimum instead of adding a compatibility workaround: move
+  `hacs.json`, the README requirement and the pins in `requirements_test.txt`
+  and `dev/compose.yaml` together (`python-roborock` is the version that
+  release's core roborock manifest requires), remove old workarounds, and say in
+  the changelog which version older installations stay on.
+
+## Debuggable by log
+
+A change that adds behaviour must be understandable from a debug log.
+
+- Add debug logging for its decisions and failures: what happened, and why
+  something was skipped.
+- Use lazy `%s` formatting, not f-strings.
+- No tokens, account data, full device ids (use `short_id`) or payload contents.
+  Log an error by its type when its message could hold such data.
+- Log on change, not on every update.
+- Test the messages with `caplog`, and list the key ones in
+  [docs/troubleshooting.md](docs/troubleshooting.md).
+
+## Tests
+
+- Tests, linters and builds run on Linux; on Windows use WSL. Either run
+  `scripts/wsl_test.sh` through `wsl -- bash -l`, or install
+  `requirements_test.txt` and run `pytest --cov`.
+- Coverage stays at 100%, line and branch, for Python and for the card.
+- `ruff check .`, `ruff format --check .` and `python scripts/check_versions.py`
+  pass, and for the card `npm run verify` in `card/` (in WSL:
+  `scripts/wsl_card.sh`). CI runs all of them; `scripts/wsl_test.sh` runs only
+  the Python tests.
+- The built card bundle is never committed; CI and the release workflow build it.
+- Fixtures hold no real data; see
+  [tests/fixtures/README.md](tests/fixtures/README.md).
+- Never commit private data (tokens, account email, maps, device ids).
+
+## Pull requests and commits
+
+- Every pull request documents itself: an entry under `## [Unreleased]` in
+  `CHANGELOG.md`, written for users, under the heading for its type (see
+  [Changelog entries](CONTRIBUTING.md#changelog-entries)). Only changes nobody
+  needs to know about get the `no-changelog` label instead.
+- User-visible behaviour is documented in the same pull request: the matching
+  page in `docs/`, and the README only for what is needed before and right after
+  installing. Developer notes go into `CONTRIBUTING.md` or `ARCHITECTURE.md`.
+- Commits and pull request titles follow
+  [Conventional Commits](https://www.conventionalcommits.org/). Titles contain
+  no HTML.
+- The description follows `.github/pull_request_template.md` (summary and
+  checklist).
+- Pull requests are squash-merged: the title becomes the commit on `main`, with
+  an empty body.
+- No attribution lines (such as `Co-Authored-By` or "Generated with") in commits
+  or pull request descriptions.
+- A release is its own pull request that only bumps the version; see
+  [Releasing](CONTRIBUTING.md#releasing).
+
+## Review
+
+Besides correctness, a review checks that the pull request keeps the rules
+above, in particular: tests and coverage, debug logging, its own changelog entry
+and documentation, and up-to-date `AGENTS.md` and `ARCHITECTURE.md`. A missing
+one is an important finding.

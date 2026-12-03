@@ -1,0 +1,152 @@
+# Architecture
+
+What each part does and how data moves. The rules are in
+[AGENTS.md](AGENTS.md). Keep this file up to date: a pull request that changes
+modules or data flow changes it too. `tests/test_architecture.py` checks that
+every module of the integration is named here and that the named files exist.
+What users see is described in [docs/](docs/README.md).
+
+## The integration
+
+Paths are relative to `custom_components/roborock_dashboard/`.
+
+| Module | What it does |
+| --- | --- |
+| `__init__.py` | Setup and unload. Registers the card and the websocket commands once, attaches a manager to every V1 coordinator of every core Roborock entry (existing and announced later), retries while no core entry is loaded, reloads when a core entry unloads or the options change, and deletes the histories when the integration is removed. |
+| `manager.py` | `VacuumManager`, one per vacuum: follows core's coordinator, detects the start and end of a clean and the dock tail after it, schedules timeline and record requests, and holds the `LiveClean` state its listeners receive. |
+| `source.py` | `CleanDataSource`, the protocol for where clean data comes from, and `RawCommandSource`, which implements it with core's properties and command channel. |
+| `history.py` | `CleanHistory`, the stored records of finished cleans of one vacuum: loading, saving, pruning, retries and notifying listeners. |
+| `entity.py` | `DashboardEntity`, the base of the entities, linked to the vacuum device core registered; adds the entities of each manager once that device exists. |
+| `event.py` | The "Clean timeline" event entity, one event per new timeline step. |
+| `sensor.py` | The "Last clean event" and "Live timeline events" sensors. |
+| `websocket.py` | The commands that serve the live clean to the card ([docs/websocket.md](docs/websocket.md)). |
+| `card.py` | Serves the built card bundle and registers it as a dashboard resource, or as an extra JavaScript URL with YAML-mode resources. |
+| `config_flow.py` | The confirm-only config flow and the options flow. |
+| `const.py` | Domain, option names, defaults and limits, timing constants and signal names. |
+| `util.py` | `short_id`, the form in which device ids appear in logs. |
+| `parsing/__init__.py` | The public names of the parsing package. |
+| `parsing/enums.py` | Timeline event types, payload field numbers and change sources; unlisted codes become `unknown`. |
+| `parsing/models.py` | Timeline models: `CleanTimelineEvent`, `CleanTimeline` and `TimelinePage`. |
+| `parsing/converter.py` | Turns a raw timeline response into a `TimelinePage`. |
+| `parsing/record.py` | `CleanRecordDetail` and its parser: record responses of the robot, multi-phase merging, and the dict form kept in the store. |
+
+Besides the code: `manifest.json` (dependencies and the one place of the
+version), `strings.json` with `translations/en.json` and `translations/pl.json`,
+and the icons in `brand/`.
+
+## Data flow
+
+```text
+core Roborock coordinator
+  -> VacuumManager (a coordinator listener)
+       -> CleanDataSource -> parsing -> LiveClean -> entities, websocket
+       -> CleanHistory -> CleanDataSource -> parsing -> Store
+```
+
+### Attaching
+
+Core creates its coordinators after its entry is loaded and announces each on a
+dispatcher signal. `__init__.py` listens for it, also on core entries added
+later, and creates a manager per V1 coordinator. It then announces the manager
+on its own signal, which the entity platforms and open websocket subscriptions
+listen to.
+
+### Live clean
+
+Core's coordinator calls its listeners after every poll and for every device
+push; the library's status trait listeners only see pushes, so the manager uses
+the coordinator (`async_add_listener`). On each call it reads the status trait.
+During a clean and in the tail after it, it asks its source for the live
+timeline, throttled by the option "Live refresh interval". The tail lasts until
+the robot has shown no dock activity for `LIVE_TAIL_QUIET_SECONDS`, at most
+`LIVE_TAIL_MAX_SECONDS` after the clean. One read right after the clean and one
+when the tail ends skip the throttle. The manager has no timers of its own, so
+the tail also ends on a coordinator update.
+
+The source returns parsed models. The manager keeps them in `LiveClean`, works
+out which events are new and calls its listeners with the state and those
+events. The listeners are the entities and the subscriptions of the
+`roborock_dashboard/subscribe_live` websocket command;
+`roborock_dashboard/live` reads the current `LiveClean` once.
+
+Reads go directly through core's library (`properties_api.command.send`, which
+returns the device's answer), not through the service `vacuum.send_command`,
+which returns nothing.
+
+### Clean history
+
+Each manager owns a `CleanHistory`. It has no triggers of its own: from the
+same coordinator listener the manager calls `async_fetch_next` while a record is
+due, no clean is active, the tail is over, no other request of that vacuum is in
+flight and core's last update succeeded, so at most one record is requested per
+update. A new clean or a timeline read cancels a record request in flight.
+
+The ids of past cleans come from `record_ids()`, which reads core's clean
+summary and sends nothing. `add_listener` reports added records, with `silent`
+set for those that are not news: the ids listed when the history was created,
+and ids cached before. No entity or websocket command reads the history yet.
+
+## History storage
+
+- One Home Assistant `Store` per vacuum, written atomically and with a short
+  delay; changes still waiting are written when the manager stops.
+- The key holds a hash of the device id (`history_store_key`), because Home
+  Assistant names stores in its messages.
+- It holds the records, keyed by the requested id (not by the record's `begin`),
+  and the ids that are never announced as new. The newest records are kept, as
+  many as the retention option says.
+- The version is `STORAGE_VERSION`. A store of another version, or one that
+  cannot be read, is left untouched and nothing is saved in that run; content
+  that is not a history is replaced.
+- Failed requests are counted in memory for the Home Assistant run, so a reload
+  does not reset the retry limit.
+- The entry data lists the keys (`history_keys`) so that `async_remove_entry`
+  can delete the stores. A change of the entry data alone does not reload the
+  integration.
+
+## The data source seam
+
+Clean data (the live timeline, record ids, records and what the robot supports)
+reaches the manager and the history only through `CleanDataSource`:
+`supports_live`, `supports_history`, `live_timeline`, `record_ids` and
+`record`. The seam does not cover the rest: `manager.py` reads core's status
+trait and the coordinator's `last_update_success` itself, subscribes to the
+coordinator for its updates, and creates the `RawCommandSource`.
+
+When `python-roborock` offers traits for clean data, a source built on them
+replaces `RawCommandSource` where the manager creates it; status and update
+triggers keep coming from core's coordinator. The contracts in
+`tests/contract.py` are independent of the source, so a new one is checked with
+the same data. `parsing/` is library-shaped for the same reason: it can move
+upstream or give way to the library's models.
+
+## Dashboard card
+
+`card/` is a Preact and TypeScript project built with Vite
+(`card/vite.config.ts`) into `frontend/` inside the integration, which is not
+committed. `card/src/main.tsx` registers the custom element and
+`card/src/card.tsx` holds it, with tests in `card/src/card.test.tsx`. The card
+is a placeholder that does not use the websocket commands yet.
+
+## Scripts
+
+| Script | What it does |
+| --- | --- |
+| `scripts/wsl_test.sh` | Python tests with coverage in WSL. |
+| `scripts/wsl_card.sh` | Lints, tests and builds the card in WSL, using `scripts/card_common.sh`. |
+| `scripts/bump_version.py` | Bumps the version and rolls the changelog. |
+| `scripts/check_versions.py` | Checks that manifest, changelog and tag agree. |
+| `scripts/check_changelog.py` | The pull request check for a changelog entry. |
+| `scripts/version_changed.py` | Tells the release workflow whether the version was bumped. |
+| `scripts/changelog_section.py` | Extracts the changelog section of a release. |
+| `scripts/release_notes.py` | Composes the release body. |
+| `scripts/make_icon.py` | Generates the placeholder brand images. |
+
+## Tests
+
+`tests/` runs against a real Home Assistant test instance with a faked core
+coordinator (`tests/live_helpers.py`); the tests of the parsers in
+`tests/parsing/` need no instance. `tests/test_core_compat.py` warns when core
+changes the internals the integration relies on. Further tests guard the scripts, workflows,
+documentation and fixtures. A development Home Assistant is described in
+[dev/README.md](dev/README.md).
