@@ -13,6 +13,11 @@ MIN_LIVE_INTERVAL = 5
 MAX_LIVE_INTERVAL = 120
 # Core polls at about the live interval; an update this much early still counts.
 THROTTLE_SLACK_SECONDS = 1.0
+# After a clean the dock keeps working. The timeline is read until the robot has
+# shown no dock activity for the quiet time, at most for the maximum after the
+# end of the clean.
+LIVE_TAIL_QUIET_SECONDS = 120
+LIVE_TAIL_MAX_SECONDS = 900
 
 CARD_URL = f"/{DOMAIN}/roborock-dashboard-card.js"
 

@@ -17,6 +17,7 @@ from custom_components.roborock_dashboard.manager import (
     VacuumManager,
     _room_id,
     is_clean_active,
+    is_dock_busy,
 )
 from custom_components.roborock_dashboard.parsing import (
     CleanTimeline,
@@ -505,12 +506,6 @@ async def test_final_refresh_after_activity_ends(
     assert len(source.calls) == 2
     assert [len(events) for _, events in calls] == [3, 2]
     assert manager.live.active is False
-
-    for _ in range(3):
-        clock.now += 60
-        core.poll(**IDLE)
-    await settle(hass)
-    assert len(source.calls) == 2
     await manager.async_stop()
 
 
@@ -778,10 +773,12 @@ async def test_failed_attempts_are_throttled(
     await manager.async_stop()
 
 
-async def test_failed_final_refresh_is_not_retried(
+async def test_failed_final_refresh_is_retried_only_after_the_throttle(
     hass: HomeAssistant, clock: SimpleNamespace
 ) -> None:
-    manager, core, source = make_live_manager(hass, [make_timeline(2), TimeoutError()])
+    manager, core, source = make_live_manager(
+        hass, [make_timeline(2), TimeoutError(), make_timeline(4)]
+    )
     await manager.async_start()
     core.poll(**ACTIVE)
     await settle(hass)
@@ -790,6 +787,11 @@ async def test_failed_final_refresh_is_not_retried(
     core.poll(**IDLE)
     await settle(hass)
     assert len(source.calls) == 2
+
+    clock.now += 15  # the tail asks again at the usual pace
+    core.poll(**IDLE)
+    await settle(hass)
+    assert len(manager.live.timeline.events) == 4
     await manager.async_stop()
 
 
@@ -925,3 +927,262 @@ async def test_odd_status_objects_never_break_the_manager(
     assert (manager.live.battery, manager.live.area_m2) == (None, None)
     assert manager.live.duration_s is None
     await manager.async_stop()
+
+
+# --- the tail after a clean -------------------------------------------------
+
+END = {"in_cleaning": DONE, "state": RoborockStateCode.returning_home}
+
+
+def dock(state: Any) -> dict[str, Any]:
+    """The status of a robot with no open clean in the given state."""
+    return {"in_cleaning": DONE, "state": state}
+
+
+async def end_of_clean(
+    hass: HomeAssistant, results: list[Any]
+) -> tuple[VacuumManager, FakeCoordinator, FakeSource]:
+    """A manager that saw a clean start and end: two requests were made."""
+    manager, core, source = make_live_manager(hass, results)
+    await manager.async_start()
+    core.poll(**ACTIVE)
+    await settle(hass)
+    core.poll(**END)
+    await settle(hass)
+    assert len(source.calls) == 2
+    return manager, core, source
+
+
+async def poll_after(
+    hass: HomeAssistant,
+    clock: SimpleNamespace,
+    core: FakeCoordinator,
+    seconds: float,
+    values: dict[str, Any],
+) -> None:
+    clock.now += seconds
+    core.poll(**values)
+    await settle(hass)
+
+
+def timelines(count: int) -> list[CleanTimeline]:
+    """Timelines of one clean that grow by an event with every request."""
+    return [make_timeline(i + 1) for i in range(count)]
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        *((SimpleNamespace(state=state), True) for state in DOCK_STATES),
+        (SimpleNamespace(state=RoborockStateCode.attaching_the_mop), True),
+        (SimpleNamespace(state=RoborockStateCode.detaching_the_mop), True),
+        (SimpleNamespace(state=RoborockStateCode.back_to_dock_washing_duster), True),
+        (SimpleNamespace(state=RoborockStateCode.charging), False),
+        (SimpleNamespace(state=RoborockStateCode.cleaning), False),
+        (SimpleNamespace(state=RoborockStateCode.unknown), False),
+        (SimpleNamespace(state=None), False),
+        (SimpleNamespace(state=[]), False),
+        (SimpleNamespace(), False),
+    ],
+)
+def test_dock_activity_detection(status: Any, expected: bool) -> None:
+    assert is_dock_busy(status) is expected
+
+
+async def test_tail_catches_events_after_cleaning_ends(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, core, source = await end_of_clean(
+        hass, [make_timeline(3), make_timeline(4), make_timeline(6)]
+    )
+    calls = record(manager)
+    await poll_after(hass, clock, core, 5, dock(RoborockStateCode.emptying_the_bin))
+    assert len(source.calls) == 2  # the throttle holds in the tail too
+    await poll_after(hass, clock, core, 10, dock(RoborockStateCode.emptying_the_bin))
+    assert len(source.calls) == 3
+    assert [e.time for e in calls[-1][1]] == [BASE + 4, BASE + 5]
+    assert manager.live.active is False
+    await manager.async_stop()
+
+
+async def test_charging_gaps_between_dock_actions_do_not_end_the_tail(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    # The sequence seen on a Saros 10R after ``in_cleaning`` dropped.
+    manager, core, source = await end_of_clean(hass, timelines(12))
+    sequence = (
+        (20, RoborockStateCode.charging),
+        (20, RoborockStateCode.emptying_the_bin),
+        (20, RoborockStateCode.charging),
+        (50, RoborockStateCode.charging),
+        (20, RoborockStateCode.attaching_the_mop),
+        (20, RoborockStateCode.docking),
+        (100, RoborockStateCode.charging),
+    )
+    for number, (seconds, state) in enumerate(sequence, start=3):
+        await poll_after(hass, clock, core, seconds, dock(state))
+        assert len(source.calls) == number
+    await manager.async_stop()
+
+
+async def test_long_dock_washing_keeps_the_tail_open(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, core, source = await end_of_clean(hass, timelines(13))
+    for _ in range(8):
+        await poll_after(hass, clock, core, 60, dock(RoborockStateCode.washing_the_mop))
+    assert len(source.calls) == 10
+    # A late poll that still finds the dock busy does not end the tail either.
+    await poll_after(hass, clock, core, 200, dock(RoborockStateCode.washing_the_mop))
+    await poll_after(hass, clock, core, 119, dock(RoborockStateCode.charging))
+    await poll_after(hass, clock, core, 15, dock(RoborockStateCode.charging))
+    await poll_after(hass, clock, core, 15, dock(RoborockStateCode.charging))
+    assert len(source.calls) == 13  # still busy, still quiet, closing; then none
+    await manager.async_stop()
+
+
+async def test_tail_expires_with_one_closing_refresh_and_then_stops(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, core, source = await end_of_clean(hass, timelines(5))
+    charging = dock(RoborockStateCode.charging)
+    await poll_after(hass, clock, core, 60, charging)
+    await poll_after(hass, clock, core, 59, charging)
+    assert len(source.calls) == 4
+    # 120 s of quiet: the closing request does not wait for the throttle.
+    await poll_after(hass, clock, core, 1, charging)
+    assert len(source.calls) == 5
+    for _ in range(3):
+        await poll_after(hass, clock, core, 60, charging)
+    # A manual bin emptying later is not part of the clean.
+    await poll_after(hass, clock, core, 60, dock(RoborockStateCode.emptying_the_bin))
+    assert len(source.calls) == 5
+    await manager.async_stop()
+
+
+async def test_tail_quiet_period_counts_from_the_last_dock_activity(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, core, source = await end_of_clean(hass, timelines(6))
+    charging = dock(RoborockStateCode.charging)
+    await poll_after(hass, clock, core, 100, dock(RoborockStateCode.docking))
+    await poll_after(hass, clock, core, 100, charging)
+    await poll_after(hass, clock, core, 20, charging)  # 120 s after docking
+    await poll_after(hass, clock, core, 60, charging)
+    assert len(source.calls) == 5
+    await manager.async_stop()
+
+
+async def test_tail_has_a_hard_cap(hass: HomeAssistant, clock: SimpleNamespace) -> None:
+    manager, core, source = await end_of_clean(hass, timelines(18))
+    washing = dock(RoborockStateCode.washing_the_mop)
+    for _ in range(14):
+        await poll_after(hass, clock, core, 60, washing)
+    await poll_after(hass, clock, core, 59, washing)
+    assert len(source.calls) == 17
+    await poll_after(hass, clock, core, 1, washing)  # 900 s: the closing request
+    assert len(source.calls) == 18
+    await poll_after(hass, clock, core, 60, washing)
+    assert len(source.calls) == 18
+    await manager.async_stop()
+
+
+@pytest.mark.parametrize("state", [None, RoborockStateCode.unknown])
+async def test_unknown_state_does_not_keep_the_tail_open(
+    hass: HomeAssistant, clock: SimpleNamespace, state: Any
+) -> None:
+    manager, core, source = await end_of_clean(hass, timelines(4))
+    await poll_after(hass, clock, core, 100, dock(state))
+    await poll_after(hass, clock, core, 20, dock(state))
+    await poll_after(hass, clock, core, 60, dock(state))
+    assert len(source.calls) == 4
+    await manager.async_stop()
+
+
+async def test_dock_activity_without_a_clean_sends_nothing(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, core, source = make_live_manager(
+        hass, [], FakeStatus(**dock(RoborockStateCode.emptying_the_bin))
+    )
+    await manager.async_start()
+    for state in (*DOCK_STATES, RoborockStateCode.charging):
+        await poll_after(hass, clock, core, 60, dock(state))
+    assert source.calls == []
+    assert manager.live.active is False
+    await manager.async_stop()
+
+
+async def test_closing_refresh_follows_the_request_in_flight(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, core, source = await end_of_clean(hass, timelines(4))
+    source.gate = asyncio.Event()
+    clock.now += 60
+    core.poll(**dock(RoborockStateCode.charging))
+    await asyncio.sleep(0)
+    clock.now += 60
+    core.poll(**dock(RoborockStateCode.charging))  # the tail ends meanwhile
+    assert len(source.calls) == 3
+    source.gate.set()
+    await settle(hass)
+    assert len(source.calls) == 4
+    await manager.async_stop()
+
+
+async def test_failed_closing_refresh_is_not_retried(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, core, source = await end_of_clean(
+        hass, [make_timeline(1), make_timeline(2), TimeoutError()]
+    )
+    await poll_after(hass, clock, core, 120, dock(RoborockStateCode.charging))
+    await poll_after(hass, clock, core, 60, dock(RoborockStateCode.charging))
+    assert len(source.calls) == 3
+    await manager.async_stop()
+
+
+async def test_new_clean_during_tail_starts_a_new_session(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    other = BASE + 900
+    manager, core, source = await end_of_clean(
+        hass,
+        [
+            make_timeline(3),
+            make_timeline(4),
+            *(make_timeline(i, other) for i in range(1, 5)),
+        ],
+    )
+    calls = record(manager)
+    await poll_after(hass, clock, core, 30, ACTIVE)
+    assert source.calls[2] is None
+    assert len(calls[-1][1]) == 1
+    # The old tail is gone: past its end the new clean is still followed.
+    await poll_after(hass, clock, core, 1000, ACTIVE)
+    assert len(source.calls) == 4
+    # Its own end opens a new tail.
+    await poll_after(hass, clock, core, 1, END)
+    await poll_after(hass, clock, core, 30, dock(RoborockStateCode.charging))
+    assert len(source.calls) == 6
+    await manager.async_stop()
+
+
+async def test_stop_during_tail_is_clean(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    manager, core, source = await end_of_clean(hass, timelines(3))
+    update = core.listeners[0]
+    source.gate = asyncio.Event()
+    clock.now += 30
+    core.poll(**dock(RoborockStateCode.emptying_the_bin))
+    await asyncio.sleep(0)
+
+    await manager.async_stop()
+    assert source.cancelled
+    assert core.listeners == []
+    clock.now += 1000
+    update()  # a late call from core
+    await manager.async_refresh_live()
+    await settle(hass)
+    assert len(source.calls) == 3
