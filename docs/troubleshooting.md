@@ -27,6 +27,13 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `Live timeline refresh of ...ABCD failed: <error type>` | A request failed; the old state is kept. |
 | `Status update of ...ABCD ignored: <error type>` | A status update from core could not be processed. |
 | `Live timeline paging stopped at 20 pages` | A very long timeline was cut off in one read. |
+| `History of ...ABCD loaded: 20 records` | The [clean history](entities.md#clean-history) was read at startup. |
+| `History of ...ABCD: record fetched, 20 cached` | One more record was added to the history. |
+| `Record fetch of ...ABCD failed (attempt 1 of 4): <error type>` | A record request failed; it is asked again later. |
+| `History of ...ABCD unreadable (<error type>); starting empty` | The stored history could not be used and is filled again. |
+| `History of ...ABCD: 1 unusable entries dropped` | Single stored records could not be used; they are asked again. |
+| `Record list of ...ABCD unreadable: <error type>` | The list of past cleans held by core could not be read. |
+| `A clean history listener failed` | A subscriber of the history raised an error (logged with details, also without debug logging). |
 | `A live clean listener failed` | An entity or websocket subscriber raised an error (logged with details, also without debug logging). |
 | `Card bundle roborock-dashboard-card.js not found; the dashboard card will not load (release builds include it)` | Warning: the integration was installed without the built card. |
 | `Registering the card resource <url>`, `Updating the card resource to <url>`, `Card resource <url> is already registered` | The card resource was added, updated or found. |
@@ -69,9 +76,10 @@ Open an issue at <https://github.com/infy1995/roborock-dashboard/issues> with:
 - what happened and what you expected, and the relevant log lines.
 
 The integration's log lines do not include tokens or your account email and
-shorten vacuum ids. They can still contain entity ids (which may include the
-name you gave the vacuum), and a downloaded log or an error traceback can hold
-more. Check everything before attaching it and remove tokens, your account email
-and maps.
+shorten vacuum ids. Home Assistant's own storage messages (and the file names in
+`.storage`) hold the full vacuum id. The log lines can still contain entity ids
+(which may include the name you gave the vacuum), and a downloaded log or an
+error traceback can hold more. Check everything before attaching it and remove
+tokens, your account email and maps.
 
 For security reports see [SECURITY.md](../SECURITY.md).

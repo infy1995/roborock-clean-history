@@ -77,6 +77,20 @@ listeners with the new events: the entities (`event.py`, `sensor.py`) and the
 `roborock_dashboard/live` and `roborock_dashboard/subscribe_live` websocket
 commands.
 
+Data flow of the clean history: each manager owns a `CleanHistory`
+(`history.py`), which caches records in a Home Assistant `Store` per vacuum. It
+has no triggers of its own: from the same coordinator listener the manager calls
+`async_fetch_next` while no clean is active, the tail is over and no other
+request of that vacuum is in flight, so at most one `get_clean_record` goes out
+per update; a timeline read cancels a record request. The ids come from
+`CleanDataSource.record_ids()` (core's clean summary, no request of ours).
+Entries are keyed by the requested id, not by the record's `begin`.
+`add_listener` reports new records, with `silent` set for those that are not
+news: the ids listed when the history was created, and ids cached before. The
+entry data lists the vacuums that have a history (`history_duids`) so that
+`async_remove_entry` can delete the stores; a change of the entry data alone
+does not reload the integration.
+
 ## Rules
 
 - Coverage stays at 100% (line and branch) for Python (the package and
