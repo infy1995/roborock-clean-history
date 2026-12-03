@@ -46,8 +46,8 @@ vacuum's device page; "Live timeline events" is listed under diagnostics.
 clean event" sensor. If it is false, the robot does not report the "clean
 timeline" feature (see [Robot support](entities.md#robot-support)), and no
 refresh lines appear in the log. If it is true, note that the entities fill only
-while a clean runs; the sensors are also empty after a restart until the next
-clean.
+while a clean runs; after a restart without a running clean, "Last clean event"
+is unknown and "Live timeline events" shows 0 until the next clean.
 
 **Steps appear late, or dock steps are missing.** Some delay is normal. See
 [When the timeline is read](entities.md#when-the-timeline-is-read) and

@@ -12,3 +12,5 @@ For what the integration is and how to install it, see the
   checks and how to report a problem.
 - [Websocket API](websocket.md): the commands that serve the live clean to the
   card.
+
+To work on the project, see [CONTRIBUTING.md](../CONTRIBUTING.md).

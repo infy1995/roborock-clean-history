@@ -6,9 +6,9 @@ Only the latest release receives fixes.
 
 ## What this project handles
 
-The project holds no credentials of its own. It only reads data (cleaning
-history) that the core Roborock integration already has, and sends no commands
-to the devices.
+The project holds no credentials of its own. It only reads data (such as the
+live clean timeline) through the core Roborock integration, and sends only read
+requests to the devices.
 
 ## Reporting a vulnerability
 

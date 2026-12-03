@@ -15,6 +15,9 @@ soon as it does.
 | `sensor.<vacuum>_last_clean_event` | Last clean event | The type of the latest step. |
 | `sensor.<vacuum>_live_timeline_events` | Live timeline events | Diagnostic: how many steps the timeline holds. |
 
+The entity ids are shown for an English system; with another server language,
+such as Polish, they can differ.
+
 ## Clean timeline (event entity)
 
 Each step fires one event with its type (see [Event types](#event-types)) and
@@ -43,8 +46,9 @@ the timeline is empty. Attributes:
 
 ## Live timeline events (sensor)
 
-A diagnostic sensor: the number of steps the timeline holds. Its attribute
-`supports_live` is the same as above.
+A diagnostic sensor: the number of steps the timeline holds. It shows 0 while
+the timeline is empty, and is unknown on a robot without a live timeline. Its
+attribute `supports_live` is the same as above.
 
 ## Event types
 
@@ -140,12 +144,14 @@ shows when the step was read.
 
 ## Between cleans, restarts and limitations
 
-- After a clean the entities keep showing it until the next clean starts, which
-  resets the sensors. The event entity keeps its last event until a new one
+- After a clean the entities keep showing it until the next clean starts. That
+  resets the sensors: "Last clean event" becomes unknown and "Live timeline
+  events" goes back to 0. The event entity keeps its last event until a new one
   fires.
 - The timeline is held in memory. After a restart of Home Assistant, or a
   reload of this integration (for example after changing the options), while no
-  clean runs, the two sensors are empty until the next clean.
+  clean runs, "Last clean event" is unknown and "Live timeline events" shows 0
+  until the next clean.
 - If Home Assistant starts in the middle of a clean, the steps already taken
   are not fired again.
 - If Home Assistant starts after a clean ended but while the dock is still
@@ -154,7 +160,9 @@ shows when the step was read.
   and resumes a clean, or still reports the previous clean when the next one
   starts. This memory does not survive a restart of Home Assistant or of this
   integration: after one, old steps can be fired once more.
-- Short dock states between two core updates can be missed.
+- A short dock activity between two core updates can go unnoticed, so reading
+  after a clean can end early. Steps already in the timeline are picked up by
+  any later read of the same clean.
 
 ## Robot support
 
