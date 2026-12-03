@@ -351,6 +351,12 @@ class PolledCoordinator(DataUpdateCoordinator[None]):
         self.duid = DUID
         self.device_info: dict[str, Any] = {}
         self.properties_api = make_properties_api()
+        self.polled: dict[str, Any] = {}
+
+    async def _async_update_data(self) -> None:
+        """Poll like core: new status values, no status-trait notification."""
+        for name, value in self.polled.items():
+            setattr(self.properties_api.status, name, value)
 
 
 async def test_real_data_update_coordinator_drives_the_manager(
@@ -377,6 +383,26 @@ async def test_real_data_update_coordinator_drives_the_manager(
     core.async_set_updated_data(None)
     await settle(hass)
     assert len(source.calls) == 1
+
+
+async def test_real_data_update_coordinator_poll_starts_the_refresh(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    core = PolledCoordinator(hass, entry)
+    manager = VacuumManager(hass, entry, core)
+    source = FakeSource([make_timeline(2)])
+    manager.source = source
+    await manager.async_start()
+
+    core.polled = ACTIVE
+    await core.async_refresh()
+    await settle(hass)
+    assert core.last_update_success
+    assert source.calls == [None]
+    assert len(manager.live.timeline.events) == 2
+    await manager.async_stop()
 
 
 async def test_status_update_triggers_refresh_when_active_and_supported(
