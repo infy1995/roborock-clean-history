@@ -177,6 +177,7 @@ How the history is filled:
 - At most one record is asked per vacuum for every update from the core
   integration, and only while no clean is running and reading after the last
   clean has ended (see [When the timeline is read](#when-the-timeline-is-read)).
+  Nothing is asked when the last update of the core integration failed.
   A record request still waiting for its answer is abandoned when a clean starts.
 - The first fill therefore takes a while: a robot keeps about 20 cleans, which
   is about 10 to 20 minutes of idle time.

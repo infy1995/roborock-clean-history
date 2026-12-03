@@ -80,9 +80,9 @@ commands.
 Data flow of the clean history: each manager owns a `CleanHistory`
 (`history.py`), which caches records in a Home Assistant `Store` per vacuum. It
 has no triggers of its own: from the same coordinator listener the manager calls
-`async_fetch_next` while no clean is active, the tail is over and no other
-request of that vacuum is in flight, so at most one `get_clean_record` goes out
-per update; a timeline read cancels a record request. The ids come from
+`async_fetch_next` while a record is due, no clean is active, the tail is over,
+no other request of that vacuum is in flight and core's last update succeeded, so
+at most one `get_clean_record` goes out per update; a timeline read cancels a record request. The ids come from
 `CleanDataSource.record_ids()` (core's clean summary, no request of ours).
 Entries are keyed by the requested id, not by the record's `begin`.
 `add_listener` reports new records, with `silent` set for those that are not

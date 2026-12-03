@@ -250,6 +250,17 @@ class CleanHistory:
                 waiting,
             )
 
+    @callback
+    def async_next_due(self) -> int | None:
+        """Return the id to request now, if any.
+
+        Logs when the only pending records are failed ones that are not due yet.
+        """
+        record_id = self._next_missing()
+        if record_id is None:
+            self.async_note_wait("waiting for retry")
+        return record_id
+
     async def async_fetch_next(self) -> CleanRecordDetail | None:
         """Fetch the newest missing record, with at most one request.
 
@@ -262,10 +273,7 @@ class CleanHistory:
             return None
         async with self._lock:
             self.async_observe()
-            record_id = self._next_missing()
-            if record_id is None:
-                # Whatever is still pending has failed and is not due yet.
-                self.async_note_wait("waiting for retry")
+            if (record_id := self.async_next_due()) is None:
                 return None
             return await self._fetch(record_id)
 

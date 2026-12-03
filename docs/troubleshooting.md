@@ -32,7 +32,7 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `History of ...ABCD: 3 records missing` | How many records the history still lacks; logged when the number changes. |
 | `History of ...ABCD: fetching record <id>` | A record is requested. The id is the time the clean began. |
 | `History of ...ABCD: record <id> fetched (silent), 20 cached` | The record was added; `new` instead of `silent` marks a new clean. |
-| `History of ...ABCD: 3 records pending, fetch waits: <reason>` | No request for now: `clean active`, `dock tail`, `timeline request in flight`, `record request in flight` or `waiting for retry`. Logged when the reason changes. |
+| `History of ...ABCD: 3 records pending, fetch waits: <reason>` | No request for now: `clean active`, `dock tail`, `timeline request in flight`, `record request in flight`, `last core update failed` or `waiting for retry`. Logged when the reason changes. |
 | `History of ...ABCD: record <id> failed (attempt 1 of 4): <error type>` | A record request failed. |
 | `History of ...ABCD: record <id> will be asked again in 30 minutes at the earliest` | The failed record is retried later. |
 | `History of ...ABCD: giving up on record <id> after 4 attempts until Home Assistant restarts` | The record is not requested again in this run. |

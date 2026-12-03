@@ -353,10 +353,10 @@ class VacuumManager:
             self._schedule()
 
     def _schedule_history(self) -> None:
-        """Let the history send one request, if nothing else needs the robot.
+        """Let the history send one request, if one is due and the robot is free.
 
-        Only core updates call this: not during a clean or the tail after it, and
-        not while another request is in flight.
+        Only core updates call this: not during a clean or the tail after it, not
+        while another request is in flight, and not when core's update failed.
         """
         if self.live.active:
             reason = "clean active"
@@ -366,8 +366,12 @@ class VacuumManager:
             reason = "timeline request in flight"
         elif self._history_task is not None:
             reason = "record request in flight"
+        elif _read(self.coordinator, "last_update_success") is False:
+            # The robot is likely unreachable; do not spend one of the attempts.
+            reason = "last core update failed"
         else:
-            self._start_history()
+            if self.history.async_next_due() is not None:
+                self._start_history()
             return
         self.history.async_note_wait(reason)
 

@@ -69,6 +69,7 @@ class FakeCoordinator:
         self.duid = duid
         self.device_info = core_device_info(duid, name)
         self.properties_api = properties_api
+        self.last_update_success = True
         self.listeners: list[Callable[[], None]] = []
         self.unsubscribed = 0
 

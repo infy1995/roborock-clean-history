@@ -782,6 +782,7 @@ class FakeRobot:
 
     def __init__(self) -> None:
         self.records: list[int] = []
+        self.failing = False
         self.timelines = 0
         self.record_gate: asyncio.Event | None = None
         self.timeline_gate: asyncio.Event | None = None
@@ -800,6 +801,8 @@ class FakeRobot:
             except asyncio.CancelledError:
                 self.cancelled = True
                 raise
+        if self.failing:
+            raise TimeoutError
         return [{"begin": params[0]}]
 
 
@@ -1311,3 +1314,74 @@ async def test_a_wait_is_logged_again_after_nothing_was_pending(
     history.async_note_wait("clean active")  # a given up record is not pending
     assert history_log(caplog) == [f": record {BASE} not requested: given up"]
     await history.async_stop()
+
+
+async def test_nothing_due_starts_no_history_task(
+    hass: HomeAssistant, clock: SimpleNamespace, caplog: pytest.LogCaptureFixture
+) -> None:
+    manager, core, robot = make_manager(hass, [BASE])
+    await manager.async_start()
+    started: list[None] = []
+    fetch_next = manager.history.async_fetch_next
+
+    async def counted() -> Any:
+        started.append(None)
+        return await fetch_next()
+
+    manager.history.async_fetch_next = counted
+    for _ in range(4):
+        await poll(hass, core)
+    assert (len(started), len(robot.records)) == (1, 1)
+
+    # A failed record that is not due yet starts nothing either.
+    core.properties_api.clean_summary.records = [BASE, BASE + 1]
+    robot.failing = True
+    caplog.clear()
+    for _ in range(4):
+        await poll(hass, core)
+    assert (len(started), len(robot.records)) == (2, 2)
+    assert [line for line in history_log(caplog) if "fetch waits" in line] == [
+        ": 1 records pending, fetch waits: waiting for retry"
+    ]
+    clock.now += 1800
+    await poll(hass, core)
+    assert len(started) == 3
+    await manager.async_stop()
+
+
+async def test_no_record_request_after_a_failed_core_update(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    manager, core, robot = make_manager(hass, ids(2))
+    await manager.async_start()
+    core.last_update_success = False
+    for _ in range(3):
+        await poll(hass, core)
+    assert robot.records == []
+    assert [line for line in history_log(caplog) if "fetch waits" in line] == [
+        ": 2 records pending, fetch waits: last core update failed"
+    ]
+    core.last_update_success = True
+    await poll(hass, core)
+    assert robot.records == [BASE + 2]
+    await manager.async_stop()
+
+
+async def test_an_on_demand_request_holds_back_the_fill(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    manager, core, robot = make_manager(hass, ids(2))
+    await manager.async_start()
+    robot.record_gate = asyncio.Event()
+    wanted = hass.async_create_task(manager.history.async_ensure(BASE + 1))
+    await asyncio.sleep(0)
+    core.poll()
+    assert robot.records == [BASE + 1]
+    assert ": 2 records pending, fetch waits: record request in flight" in (
+        history_log(caplog)
+    )
+    robot.record_gate.set()
+    assert await wanted is not None
+    await poll(hass, core)
+    assert robot.records == [BASE + 1, BASE + 2]
+    await manager.async_stop()
