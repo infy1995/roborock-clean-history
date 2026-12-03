@@ -134,8 +134,11 @@ _LEGACY_FIELDS = ("begin", "end", "duration", "area")
 
 
 def _int(value: object) -> int | None:
-    # Flags may arrive as booleans; they are stored as 0 or 1.
-    return int(value) if isinstance(value, int) else None
+    # Flags may arrive as booleans; they are stored as 0 or 1. Anything beyond
+    # 64 bits is junk that Home Assistant could not save to the Store.
+    if isinstance(value, int) and -(2**63) <= value < 2**63:
+        return int(value)
+    return None
 
 
 def _timestamp(value: object) -> int | None:
@@ -173,7 +176,12 @@ def _square_meters(area: int | None) -> float | None:
 
 def _utc(timestamp: int | None) -> datetime | None:
     # Like the library, 0 means "no time".
-    return datetime.fromtimestamp(timestamp, tz=UTC) if timestamp else None
+    if not timestamp:
+        return None
+    try:
+        return datetime.fromtimestamp(timestamp, tz=UTC)
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 def _from_wire(record: dict[str, object]) -> CleanRecordDetail:
@@ -190,7 +198,7 @@ def _merge_phases(phases: list[dict[str, object]]) -> CleanRecordDetail:
         reported = [
             value for record in records if (value := getattr(record, name)) is not None
         ]
-        changes[name] = sum(reported) if reported else None
+        changes[name] = _int(sum(reported)) if reported else None
     return replace(records[-1], **changes)
 
 

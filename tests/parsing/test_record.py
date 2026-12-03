@@ -102,6 +102,7 @@ def test_optional_values_may_be_absent() -> None:
         {"begin": "SECRET"},
         {"begin": 1.5},
         {"begin": True},
+        {"begin": 10**30},
     ],
 )
 def test_record_without_a_valid_begin_is_rejected(record: dict[str, Any]) -> None:
@@ -231,7 +232,7 @@ def test_unknown_enum_values_do_not_raise(caplog: pytest.LogCaptureFixture) -> N
     assert "987654" not in caplog.text
 
 
-@pytest.mark.parametrize("value", ["12", 1.5, [], {}, None])
+@pytest.mark.parametrize("value", ["12", 1.5, [], {}, None, 2**63, -(2**63) - 1])
 def test_wrong_value_types_become_none_without_logging(
     value: object, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -271,6 +272,18 @@ def test_unknown_code_survives_the_store() -> None:
     stored = json.loads(json.dumps(record.to_dict()))
     assert stored["raw_finish_reason"] == 987_654
     assert CleanRecordDetail.from_dict(stored) == record
+
+
+@pytest.mark.parametrize("timestamp", [10**15, 2**63 - 1, -(10**18)])
+def test_absurd_timestamps_give_no_datetime(timestamp: int) -> None:
+    assert CleanRecordDetail(begin=timestamp).begin_datetime is None
+    assert CleanRecordDetail(end=timestamp).end_datetime is None
+    assert parse_record_response({"begin": 1, "end": timestamp}).end_datetime is None
+
+
+def test_parse_multi_phase_sum_beyond_64_bits_is_dropped() -> None:
+    phase = {"begin": 1, "area": 2**62}
+    assert parse_record_response([phase, phase]).area is None
 
 
 def test_extra_fields_accept_ints_and_flags() -> None:
