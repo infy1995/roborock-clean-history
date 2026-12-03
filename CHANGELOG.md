@@ -15,6 +15,9 @@ changes bump the minor version.
   full record of a finished clean, including details such as the number of
   passes and the area covered with repeats. Nothing new shows up in Home
   Assistant yet.
+- Groundwork for reading clean records: the integration can now tell which past
+  cleans the robot still keeps and ask the robot for the record of any one of
+  them. Nothing does so on its own yet, so your vacuum receives no new requests.
 
 ### Changed
 

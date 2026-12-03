@@ -1,14 +1,24 @@
-"""Source-agnostic contract for ``CleanDataSource.live_timeline``.
+"""Source-agnostic contracts for ``CleanDataSource``.
 
-``make_source`` receives the queued raw pages a source should serve, in order,
-and returns a source that supports live timelines. A future library-backed
-source reuses this helper with the same fixtures.
+A future library-backed source reuses these helpers with the same data.
+
+Live timeline: ``make_source`` receives the queued raw pages a source should
+serve, in order, and returns a source that supports live timelines.
+
+Records: ``make_source`` receives what the robot's clean summary lists as record
+ids and the queued answers to record requests, in order; an exception in the
+queue is raised by the request.
 """
 
 from collections.abc import Callable
 from typing import Any
 
-from custom_components.roborock_dashboard.parsing import CleanTimelineEvent
+import pytest
+
+from custom_components.roborock_dashboard.parsing import (
+    CleanRecordParseError,
+    CleanTimelineEvent,
+)
 from custom_components.roborock_dashboard.source import CleanDataSource
 from tests.timeline_helpers import BASE, page, stored
 
@@ -58,3 +68,30 @@ async def assert_live_timeline_contract(
     current = stored(10)
     await make_source([page(10, 5)]).live_timeline(current)
     assert len(current.events) == 10
+
+
+async def assert_record_contract(
+    make_source: Callable[[object, list[object]], CleanDataSource],
+) -> None:
+    # Ids are listed newest first, once each; anything but an int is dropped.
+    ids: list[object] = [BASE, BASE + 20, "junk", True, None, BASE + 10, BASE + 20]
+    assert make_source(ids, []).record_ids() == [BASE + 20, BASE + 10, BASE]
+    assert make_source(None, []).record_ids() == []
+    assert make_source([], []).record_ids() == []
+
+    # One record, with the fields the robot reported.
+    answer = [{"begin": BASE, "end": BASE + 60, "area": 2_000_000, "clean_times": 2}]
+    record = await make_source([BASE], [answer]).record(BASE)
+    assert (record.begin, record.end) == (BASE, BASE + 60)
+    assert (record.area, record.clean_times) == (2_000_000, 2)
+
+    # A begin that differs from the requested id is not corrected or rejected.
+    record = await make_source([BASE], [{"begin": BASE + 2}]).record(BASE)
+    assert record.begin == BASE + 2
+
+    # An answer that is no record, and a failed request, raise.
+    for junk in ({}, [], "ok", [{"end": BASE}]):
+        with pytest.raises(CleanRecordParseError):
+            await make_source([BASE], [junk]).record(BASE)
+    with pytest.raises(TimeoutError):
+        await make_source([BASE], [TimeoutError()]).record(BASE)
