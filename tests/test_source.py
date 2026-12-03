@@ -18,7 +18,7 @@ from custom_components.roborock_dashboard.source import (
     LiveTimelineUnsupported,
     RawCommandSource,
 )
-from tests.contract import assert_live_timeline_contract
+from tests.contract import assert_live_timeline_contract, assert_record_contract
 from tests.timeline_helpers import BASE, page, stored
 
 FIXTURE = Path(__file__).parent / "fixtures" / "live_timeline_page.json"
@@ -48,6 +48,11 @@ def make_record_api(
     api, send = make_api(responses or [])
     api.clean_summary = SimpleNamespace(records=ids)
     return api, send
+
+
+def make_record_source(ids: object, responses: list[object]) -> RawCommandSource:
+    api, _ = make_record_api(ids, responses)
+    return RawCommandSource(api)
 
 
 def test_unsupported_error_is_a_plain_exception() -> None:
@@ -317,3 +322,7 @@ async def test_record_with_another_begin_is_returned_as_received() -> None:
     api, _ = make_record_api(responses=[{"begin": BASE + 2}])
     record = await RawCommandSource(api).record(BASE)
     assert record.begin == BASE + 2
+
+
+async def test_record_contract_for_raw_source() -> None:
+    await assert_record_contract(make_record_source)
