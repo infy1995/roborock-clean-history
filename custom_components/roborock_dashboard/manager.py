@@ -128,7 +128,6 @@ class VacuumManager:
         self.entry = entry
         self.coordinator = coordinator
         self.duid: str = coordinator.duid
-        self.device_name: str = coordinator.device_info.get("name") or self.duid
         self.source: CleanDataSource = RawCommandSource(coordinator.properties_api)
         self.live = LiveClean(**self._status_fields())
         self._listeners: list[LiveListener] = []

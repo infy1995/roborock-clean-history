@@ -5,6 +5,8 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
+from homeassistant.components.roborock.models import get_device_info
+from homeassistant.helpers.device_registry import DeviceInfo
 from roborock import RoborockInCleaning, RoborockStateCode
 
 from custom_components.roborock_dashboard.parsing import (
@@ -39,6 +41,22 @@ class FakeStatus:
         return lambda: self.callbacks.remove(callback)
 
 
+def core_device_info(duid: str, name: str | None = None) -> DeviceInfo:
+    """Build the device info of a vacuum with core's own function.
+
+    It is the real ``DeviceInfo`` a core coordinator carries, so deprecated uses
+    of it are reported in tests as they are in a running Home Assistant.
+    """
+    return get_device_info(
+        SimpleNamespace(
+            duid=duid,
+            name=name or f"Vacuum {duid}",
+            product=SimpleNamespace(model="roborock.vacuum.test"),
+            device_info=SimpleNamespace(fv=None, sn=None),
+        )
+    )
+
+
 class FakeCoordinator:
     """Stands in for core's coordinator: it notifies its listeners on updates."""
 
@@ -46,10 +64,10 @@ class FakeCoordinator:
         self,
         properties_api: SimpleNamespace,
         duid: str = "a",
-        device_info: dict | None = None,
+        name: str | None = None,
     ) -> None:
         self.duid = duid
-        self.device_info = device_info or {}
+        self.device_info = core_device_info(duid, name)
         self.properties_api = properties_api
         self.listeners: list[Callable[[], None]] = []
         self.unsubscribed = 0

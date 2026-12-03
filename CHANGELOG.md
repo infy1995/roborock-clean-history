@@ -9,6 +9,10 @@ changes bump the minor version.
 
 ## [Unreleased]
 
+### Fixed
+
+- No more deprecation warning on Home Assistant 2026.12.
+
 ## [0.3.1] - 2026-12-03
 
 ### Changed

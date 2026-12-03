@@ -194,7 +194,7 @@ async def test_secrets_are_never_logged(
         "home-id-424242",
         "LIVE-SECRET-9a7c",
     ]
-    coordinator = _coordinator(secrets[2], device_info={"name": secrets[3]})
+    coordinator = _coordinator(secrets[2], name=secrets[3])
     core = make_roborock_entry([coordinator])
     hass.config_entries.async_update_entry(
         core,

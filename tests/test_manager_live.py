@@ -30,6 +30,7 @@ from tests.live_helpers import (
     IDLE,
     FakeCoordinator,
     FakeStatus,
+    core_device_info,
     make_properties_api,
     make_timeline,
     room_event,
@@ -349,7 +350,7 @@ class PolledCoordinator(DataUpdateCoordinator[None]):
     def __init__(self, hass: HomeAssistant, entry: MockConfigEntry) -> None:
         super().__init__(hass, _LOGGER, config_entry=entry, name="test")
         self.duid = DUID
-        self.device_info: dict[str, Any] = {}
+        self.device_info = core_device_info(DUID)
         self.properties_api = make_properties_api()
         self.polled: dict[str, Any] = {}
 
