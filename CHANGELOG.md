@@ -42,6 +42,9 @@ changes bump the minor version.
 ### Fixed
 
 - No more deprecation warning on Home Assistant 2026.12.
+- The automation example for entering a room no longer runs again when only the
+  entity's attributes change, such as after renaming it. If you copied it, add
+  `to: ~` to its trigger.
 
 ## [0.3.1] - 2026-12-03
 

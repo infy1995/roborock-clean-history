@@ -18,6 +18,7 @@ automation:
     triggers:
       - trigger: state
         entity_id: event.my_vacuum_clean_finished
+        to: ~
     conditions:
       - condition: template
         value_template: >
@@ -29,11 +30,17 @@ automation:
       - action: notify.notify
         data:
           message: >
+            {% set area = trigger.to_state.attributes.area_m2 %}
+            {% set seconds = trigger.to_state.attributes.duration_s %}
             Clean {{ trigger.to_state.attributes.event_type }}:
-            {{ trigger.to_state.attributes.area_m2 }} m²,
-            {{ (trigger.to_state.attributes.duration_s or 0) // 60 }} minutes.
+            {{ '%s m²' | format(area) if area is not none else 'area unknown' }},
+            {{ '%d minutes' | format(seconds // 60) if seconds is not none
+               else 'duration unknown' }}.
 ```
 
+- `to: ~` limits the trigger to changes of the state itself. Without it, a change
+  of attributes alone, such as renaming the entity, would send the last clean
+  again.
 - The condition skips state changes that are not a new clean: the entity coming
   back from `unavailable` with its last event after a restart or reload, and the
   moments when it is added or removed.
@@ -79,6 +86,7 @@ automation:
     triggers:
       - trigger: state
         entity_id: event.my_vacuum_clean_timeline
+        to: ~
     conditions:
       - condition: template
         value_template: >
@@ -96,8 +104,10 @@ automation:
 
 How it works:
 
-- The trigger is a plain state trigger. The event entity changes state for every
-  event, so the trigger fires for each one.
+- The trigger is a state trigger. The event entity changes state for every
+  event, so the trigger fires for each one. `to: ~` leaves out changes of
+  attributes alone, such as renaming the entity, which would otherwise run the
+  automation again for the last step.
 - The condition picks the type. Change `segment_enter` to any other value from
   the [event types](entities.md#event-types).
 - The other lines of the condition skip state changes that are not a new step.

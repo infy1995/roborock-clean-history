@@ -63,8 +63,10 @@ When it fires:
   matters.
 - The entity keeps its last event across restarts and reloads. It is unknown
   until the first new clean.
-- A record that arrives before the entity exists (core has not registered the
-  vacuum's device yet) or while the entity is disabled fires nothing later.
+- A record that arrives while the entity is not there fires nothing later: while
+  it is disabled, before it exists (core has not registered the vacuum's device
+  yet), or in the short moments while the integration starts, reloads or is
+  unloaded. The record is still kept in the history.
 
 ## Clean timeline (event entity)
 

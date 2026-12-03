@@ -4,6 +4,7 @@ import logging
 import re
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 import yaml
@@ -11,11 +12,15 @@ from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.template import Template
-from pytest_homeassistant.common import async_capture_events
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import async_capture_events, async_mock_service
 from roborock import RoborockCleanType, RoborockFinishReason, RoborockStartType
 
 from custom_components.roborock_dashboard.history import HistoryEntry
-from custom_components.roborock_dashboard.parsing import CleanRecordDetail
+from custom_components.roborock_dashboard.parsing import (
+    CleanRecordDetail,
+    CleanTimelineEventType,
+)
 from tests.entity_helpers import (
     announce,
     entity_id,
@@ -23,6 +28,7 @@ from tests.entity_helpers import (
     register_core_device,
     setup_ours,
 )
+from tests.live_helpers import room_event
 from tests.test_setup import _coordinator
 from tests.timeline_helpers import BASE
 
@@ -297,16 +303,90 @@ async def test_unload_removes_the_history_listener(
     assert history._listeners == []
 
 
-# --- the dashboard card example of docs/automations.md -------------------------
+# --- the examples of docs/automations.md ---------------------------------------
 
 
-def _card_example() -> dict[str, Any]:
+def _examples(start: str) -> list[str]:
+    """The YAML blocks of the page that start like this."""
     page = Path(__file__).parent.parent / "docs" / "automations.md"
     blocks = re.findall(
         r"^```yaml\n(.*?)^```", page.read_text(encoding="utf-8"), flags=re.M | re.S
     )
-    (card,) = [b for b in blocks if b.startswith("type: markdown")]
+    return [b for b in blocks if b.startswith(start)]
+
+
+def _card_example() -> dict[str, Any]:
+    (card,) = _examples("type: markdown")
     return yaml.safe_load(card)
+
+
+async def _automate(hass: HomeAssistant, alias: str, entity: str) -> list:
+    """Run the example automation with this alias; return its notifications."""
+    (block,) = [b for b in _examples("automation:") if f"alias: {alias}" in b]
+    config = yaml.safe_load(
+        block.replace(f"event.my_vacuum_{entity}", f"event.{entity}")
+    )
+    calls = async_mock_service(hass, "notify", "notify")
+    # Setting up automations would copy the default blueprints into the config dir.
+    with patch(
+        "homeassistant.components.blueprint.models.DomainBlueprints.async_populate"
+    ):
+        assert await async_setup_component(hass, "automation", config)
+        await hass.async_block_till_done()
+    return calls
+
+
+async def _setup_for_examples(hass: HomeAssistant, make_roborock_entry):
+    """Our entry with entity ids that are the example's without the vacuum."""
+    entry, _, _ = await _setup(hass, make_roborock_entry)
+    registry = er.async_get(hass)
+    for key in (KEY, "clean_timeline"):
+        registry.async_update_entity(
+            entity_id(hass, "event", DUID, key), new_entity_id=f"event.{key}"
+        )
+    await hass.async_block_till_done()
+    return entry
+
+
+async def _rename_and_reload(hass: HomeAssistant, entry, target: str) -> None:
+    """Changes that write the entity's state without a new event."""
+    er.async_get(hass).async_update_entity(target, name="Renamed")
+    await hass.async_block_till_done()
+    assert hass.states.get(target).attributes["friendly_name"].endswith("Renamed")
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_the_finished_clean_automation_example_runs_once_per_clean(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    entry = await _setup_for_examples(hass, make_roborock_entry)
+    calls = await _automate(hass, "Robot finished a clean", KEY)
+    record = _record(BASE, duration=1500, area=23_450_000)
+    await _notify(hass, entry, False, HistoryEntry(BASE, record))
+    await _rename_and_reload(hass, entry, f"event.{KEY}")
+    assert [c.data["message"].split() for c in calls] == [
+        "Clean completed: 23.4 m², 25 minutes.".split()
+    ]
+
+    # What the robot did not report is said to be unknown.
+    await _notify(hass, entry, False, _entry(BASE + 1, _record(BASE + 1, 0)))
+    assert calls[1].data["message"].split() == (
+        "Clean interrupted: area unknown, duration unknown.".split()
+    )
+
+
+async def test_the_room_automation_example_runs_once_per_step(
+    hass: HomeAssistant, make_roborock_entry
+) -> None:
+    entry = await _setup_for_examples(hass, make_roborock_entry)
+    calls = await _automate(hass, "Robot entered a room", "clean_timeline")
+    manager_of(entry, DUID)._notify(
+        (room_event(CleanTimelineEventType.segment_enter, 7),)
+    )
+    await hass.async_block_till_done()
+    await _rename_and_reload(hass, entry, "event.clean_timeline")
+    assert len(calls) == 1
 
 
 def _render(hass: HomeAssistant) -> str:
