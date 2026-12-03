@@ -8,7 +8,7 @@ from homeassistant.components.roborock.coordinator import (
 )
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 from roborock.exceptions import RoborockException
 
 import custom_components.roborock_dashboard.card as card_module
