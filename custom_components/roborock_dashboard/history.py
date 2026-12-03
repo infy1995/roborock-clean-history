@@ -105,8 +105,9 @@ class CleanHistory:
         self._stopped = False
         # Set when the store could not be read: its file is then left alone.
         self._read_only = False
-        # Whether there are changes that have not been handed to the store.
-        self._dirty = False
+        # Whether anything was handed to the store since the last write of our
+        # own (`async_stop`), which has to repeat it.
+        self._unflushed = False
         # What was last logged, so that idle updates do not repeat a line.
         self._logged_missing: int | None = None
         self._logged_wait: str | None = None
@@ -310,9 +311,12 @@ class CleanHistory:
             return None
 
     async def async_stop(self) -> None:
-        """Abandon the request in flight and write what is not on disk yet.
+        """Abandon the request in flight and make sure the history is on disk.
 
-        Nothing is written after this returns. Safe to call more than once.
+        If anything was saved in this run, it is written once more, also when the
+        delayed write has started: that write may still be running, and a reload
+        must not load the previous file and announce a record again. Nothing is
+        written after this returns. Safe to call more than once.
         """
         self._stopped = True
         self._listeners.clear()
@@ -321,9 +325,10 @@ class CleanHistory:
             await asyncio.wait({request})
         if self._read_only:
             outcome = "the stored file is kept"
-        elif self._dirty:
-            # Replaces the pending delayed save.
+        elif self._unflushed:
+            # Replaces a pending delayed save and waits for one being written.
             await self._store.async_save(self._data())
+            self._unflushed = False
             outcome = "changes written"
         else:
             outcome = "nothing to write"
@@ -522,12 +527,11 @@ class CleanHistory:
     def _save(self) -> None:
         if self._read_only:
             return
-        self._dirty = True
+        self._unflushed = True
         self._store.async_delay_save(self._data, HISTORY_SAVE_DELAY)
 
     def _data(self) -> dict[str, Any]:
         """Return what is written to the store; called when it is written."""
-        self._dirty = False
         _LOGGER.debug(
             "History of %s: writing %d records",
             short_id(self.duid),
