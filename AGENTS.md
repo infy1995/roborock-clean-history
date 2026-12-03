@@ -22,6 +22,9 @@ goes into this file.
   the core Roborock integration's objects.
 - No polling timers of our own: work is triggered by core's updates. Requests
   to a robot stay few, and a vacuum has at most one in flight.
+- Do not put device ids into anything persisted (store keys and contents, entry
+  data); use a hash. The one existing exception is the entity `unique_id`, which
+  contains the full device id (`duid`) and must not be changed.
 
 ## Code
 
@@ -36,8 +39,9 @@ goes into this file.
   change breaks the integration, or it needs something only a newer release has,
   raise the minimum instead of adding a compatibility workaround: move
   `hacs.json`, the README requirement and the pins in `requirements_test.txt`
-  and `dev/compose.yaml` together, remove old workarounds, and say in the
-  changelog which version older installations stay on.
+  and `dev/compose.yaml` together (`python-roborock` is the version that
+  release's core roborock manifest requires), remove old workarounds, and say in
+  the changelog which version older installations stay on.
 
 ## Debuggable by log
 
@@ -47,8 +51,7 @@ A change that adds behaviour must be understandable from a debug log.
   something was skipped.
 - Use lazy `%s` formatting, not f-strings.
 - No tokens, account data, full device ids (use `short_id`) or payload contents.
-  Log an error by its type when its message could hold such data. History store
-  keys and entry data hold a hash instead of the device id.
+  Log an error by its type when its message could hold such data.
 - Log on change, not on every update.
 - Test the messages with `caplog`, and list the key ones in
   [docs/troubleshooting.md](docs/troubleshooting.md).
@@ -59,7 +62,11 @@ A change that adds behaviour must be understandable from a debug log.
   `scripts/wsl_test.sh` through `wsl -- bash -l`, or install
   `requirements_test.txt` and run `pytest --cov`.
 - Coverage stays at 100%, line and branch, for Python and for the card.
-- `ruff check` and `ruff format --check` pass.
+- `ruff check .`, `ruff format --check .` and `python scripts/check_versions.py`
+  pass, and for the card `npm run verify` in `card/` (in WSL:
+  `scripts/wsl_card.sh`). CI runs all of them; `scripts/wsl_test.sh` runs only
+  the Python tests.
+- The built card bundle is never committed; CI and the release workflow build it.
 - Fixtures hold no real data; see
   [tests/fixtures/README.md](tests/fixtures/README.md).
 - Never commit private data (tokens, account email, maps, device ids).

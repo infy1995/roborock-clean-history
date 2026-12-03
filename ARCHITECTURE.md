@@ -56,14 +56,18 @@ listen to.
 Core's coordinator calls its listeners after every poll and for every device
 push; the library's status trait listeners only see pushes, so the manager uses
 the coordinator (`async_add_listener`). On each call it reads the status trait.
-During a clean, and in the tail after it while the dock is busy, it asks its
-source for the live timeline, throttled by the option "Live refresh interval".
-It has no timers of its own, so the tail also ends on a coordinator update.
+During a clean and in the tail after it, it asks its source for the live
+timeline, throttled by the option "Live refresh interval". The tail lasts until
+the robot has shown no dock activity for `LIVE_TAIL_QUIET_SECONDS`, at most
+`LIVE_TAIL_MAX_SECONDS` after the clean. One read right after the clean and one
+when the tail ends skip the throttle. The manager has no timers of its own, so
+the tail also ends on a coordinator update.
 
 The source returns parsed models. The manager keeps them in `LiveClean`, works
 out which events are new and calls its listeners with the state and those
-events. The listeners are the entities and the `roborock_dashboard/live` and
-`roborock_dashboard/subscribe_live` websocket commands.
+events. The listeners are the entities and the subscriptions of the
+`roborock_dashboard/subscribe_live` websocket command;
+`roborock_dashboard/live` reads the current `LiveClean` once.
 
 Reads go directly through core's library (`properties_api.command.send`, which
 returns the device's answer), not through the service `vacuum.send_command`,
@@ -102,10 +106,16 @@ and ids cached before. No entity or websocket command reads the history yet.
 
 ## The data source seam
 
-The manager and the history talk only to `CleanDataSource`: `supports_live`,
-`supports_history`, `live_timeline`, `record_ids` and `record`. When
-`python-roborock` offers traits for this data, a source built on them replaces
-`RawCommandSource` without changes above the seam. The contracts in
+Clean data (the live timeline, record ids, records and what the robot supports)
+reaches the manager and the history only through `CleanDataSource`:
+`supports_live`, `supports_history`, `live_timeline`, `record_ids` and
+`record`. The seam does not cover the rest: `manager.py` reads core's status
+trait and the coordinator's `last_update_success` itself, subscribes to the
+coordinator for its updates, and creates the `RawCommandSource`.
+
+When `python-roborock` offers traits for clean data, a source built on them
+replaces `RawCommandSource` where the manager creates it; status and update
+triggers keep coming from core's coordinator. The contracts in
 `tests/contract.py` are independent of the source, so a new one is checked with
 the same data. `parsing/` is library-shaped for the same reason: it can move
 upstream or give way to the library's models.
