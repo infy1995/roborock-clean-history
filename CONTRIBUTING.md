@@ -85,10 +85,11 @@ fails with the fix in its message. Pick the Keep a Changelog heading by type:
 (docs, tests, CI, refactors, chores) under `### Changed`. Several entries under
 one heading are fine.
 
-Exempt are pull requests with the `no-changelog` label, titles starting with
-`chore(release)` (the version bump rewrites the changelog) and pull requests
-opened by a bot account such as `dependabot[bot]`. Use the label for changes
-with no effect on users.
+The only exemptions are pull requests opened by a bot account such as
+`dependabot[bot]` and pull requests with the `no-changelog` label. Use the label
+only when nobody, neither users nor contributors, needs to know about the change,
+for example a typo fix in a code comment. When in doubt, write the entry. The
+release bump needs no exemption because it changes the changelog itself.
 
 Entries are shown to users in Home Assistant's update dialog and on the GitHub
 release page, so write them for users: what changed for them, in plain words,
