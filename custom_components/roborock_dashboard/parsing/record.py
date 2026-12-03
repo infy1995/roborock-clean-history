@@ -7,7 +7,7 @@ multi-phase cleans differently, and the library logs rejected values and unknown
 codes. Never logs or echoes payloads.
 """
 
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import UTC, datetime
 from enum import IntEnum
 
@@ -26,6 +26,8 @@ class CleanRecordDetail:
     """One finished clean: the library's `CleanRecord` plus the fields it drops.
 
     A field is None when the robot did not report it or sent an unusable value.
+    The `raw_*` fields keep the codes as received, so a code the library does not
+    list yet is not lost; the enum fields are derived from them.
     """
 
     begin: int | None = None
@@ -53,6 +55,9 @@ class CleanRecordDetail:
     has_omission: int | None = None
     is_replenish: int | None = None
     area_ids: tuple[int, ...] | None = None
+    raw_start_type: int | None = None
+    raw_clean_type: int | None = None
+    raw_finish_reason: int | None = None
 
     @property
     def area_m2(self) -> float | None:
@@ -82,7 +87,7 @@ class CleanRecordDetail:
 
     @classmethod
     def from_dict(cls, data: object) -> "CleanRecordDetail":
-        """Build a record from one record object, stored or sent by the robot.
+        """Build a record from a dict made by `to_dict`.
 
         Unknown keys are ignored and unusable values become None.
         """
@@ -90,13 +95,12 @@ class CleanRecordDetail:
             raise CleanRecordParseError("record is not an object")
         values: dict[str, object] = {}
         for field in fields(cls):
-            raw = data.get(field.name)
-            if field.name in _ENUM_FIELDS:
-                values[field.name] = _enum(_ENUM_FIELDS[field.name], raw)
-            elif field.name == "area_ids":
-                values[field.name] = _int_tuple(raw)
-            else:
-                values[field.name] = _int(raw)
+            if field.name == "area_ids":
+                values[field.name] = _int_tuple(data.get(field.name))
+            elif field.name not in _ENUM_FIELDS:
+                values[field.name] = _int(data.get(field.name))
+        for name, enum in _ENUM_FIELDS.items():
+            values[name] = _enum(enum, values[f"raw_{name}"])
         return cls(**values)
 
 
@@ -115,7 +119,7 @@ _SUMMED_FIELDS = (
     "wash_time",
 )
 # The first phase identifies the whole clean.
-_FIRST_PHASE_FIELDS = ("begin", "start_type", "task_id")
+_FIRST_PHASE_FIELDS = ("begin", "start_type", "raw_start_type", "task_id")
 _LEGACY_FIELDS = ("begin", "end", "duration", "area")
 
 
@@ -130,8 +134,7 @@ def _int_tuple(value: object) -> tuple[int, ...] | None:
     return tuple(item for item in map(_int, value) if item is not None)
 
 
-def _enum(enum: type[IntEnum], value: object) -> IntEnum | None:
-    code = _int(value)
+def _enum(enum: type[IntEnum], code: int | None) -> IntEnum | None:
     if code is None:
         return None
     if any(member.value == code for member in enum):
@@ -150,26 +153,29 @@ def _utc(timestamp: int | None) -> datetime | None:
     return datetime.fromtimestamp(timestamp, tz=UTC) if timestamp else None
 
 
+def _from_wire(record: dict[str, object]) -> CleanRecordDetail:
+    """Build a record from one record object sent by the robot."""
+    raw_codes = {f"raw_{name}": record.get(name) for name in _ENUM_FIELDS}
+    return CleanRecordDetail.from_dict(record | raw_codes)
+
+
 def _merge_phases(phases: list[dict[str, object]]) -> CleanRecordDetail:
     """Merge the phases of one clean; everything else comes from the last one."""
-    records = [CleanRecordDetail.from_dict(phase) for phase in phases]
-    merged = records[-1].to_dict()
-    first = records[0].to_dict()
-    for name in _FIRST_PHASE_FIELDS:
-        merged[name] = first[name]
+    records = [_from_wire(phase) for phase in phases]
+    changes = {name: getattr(records[0], name) for name in _FIRST_PHASE_FIELDS}
     for name in _SUMMED_FIELDS:
         reported = [
             value for record in records if (value := getattr(record, name)) is not None
         ]
-        merged[name] = sum(reported) if reported else None
-    return CleanRecordDetail.from_dict(merged)
+        changes[name] = sum(reported) if reported else None
+    return replace(records[-1], **changes)
 
 
 def _parse_legacy(values: list[object]) -> CleanRecordDetail:
     """Parse the old positional format: begin, end, duration, area, ..."""
     if _int(values[0]) is None:
         raise CleanRecordParseError("record list does not start with a timestamp")
-    return CleanRecordDetail.from_dict(dict(zip(_LEGACY_FIELDS, values, strict=False)))
+    return _from_wire(dict(zip(_LEGACY_FIELDS, values, strict=False)))
 
 
 def parse_record_response(response: object) -> CleanRecordDetail:
@@ -181,7 +187,7 @@ def parse_record_response(response: object) -> CleanRecordDetail:
     if isinstance(response, list) and len(response) == 1:
         response = response[0]
     if isinstance(response, dict):
-        return CleanRecordDetail.from_dict(response)
+        return _from_wire(response)
     if not isinstance(response, list):
         raise CleanRecordParseError("response is neither an object nor a list")
     if not response:

@@ -62,6 +62,9 @@ def test_parse_saros_record() -> None:
         task_id=0,
         extra_time=0,
         sub_source=823,
+        raw_start_type=101,
+        raw_clean_type=3,
+        raw_finish_reason=56,
     )
     assert record.area_m2 == 2.7
     assert record.cleaned_area_m2 == 3.6
@@ -145,6 +148,9 @@ def test_parse_multi_phase_list_merges() -> None:
     assert record.wash_time == 70
     assert record.task_id == 99
     assert record.sub_source == 2
+    assert record.raw_start_type == 2
+    assert record.raw_clean_type == 3
+    assert record.raw_finish_reason == 56
     assert record.clean_times == 2
     assert record.area_ids == (2, 3)
 
@@ -194,6 +200,9 @@ def test_unknown_enum_values_do_not_raise(caplog: pytest.LogCaptureFixture) -> N
     assert record.start_type == _unknown(RoborockStartType)
     assert record.clean_type == _unknown(RoborockCleanType)
     assert record.finish_reason == _unknown(RoborockFinishReason)
+    assert record.raw_start_type == 987_654
+    assert record.raw_clean_type == 987_654
+    assert record.raw_finish_reason == 987_654
     assert "987654" not in caplog.text
 
 
@@ -208,6 +217,31 @@ def test_wrong_value_types_become_none_without_logging(
     }
     assert parse_record_response(raw) == CleanRecordDetail()
     assert not caplog.records
+
+
+def test_device_cannot_set_the_raw_codes_itself() -> None:
+    record = parse_record_response(
+        {"begin": 1, "finish_reason": 56, "raw_finish_reason": 21, "raw_clean_type": 3}
+    )
+    assert record.raw_finish_reason == 56
+    assert record.raw_clean_type is None
+    assert record.clean_type is None
+
+
+def test_stored_enums_are_derived_from_the_raw_codes() -> None:
+    # A record cached while the library did not know the code yet.
+    record = CleanRecordDetail.from_dict(
+        {"begin": 1, "finish_reason": -1, "raw_finish_reason": 56}
+    )
+    assert record.finish_reason == RoborockFinishReason(56)
+    assert record.raw_finish_reason == 56
+
+
+def test_unknown_code_survives_the_store() -> None:
+    record = parse_record_response({"begin": 1, "finish_reason": 987_654})
+    stored = json.loads(json.dumps(record.to_dict()))
+    assert stored["raw_finish_reason"] == 987_654
+    assert CleanRecordDetail.from_dict(stored) == record
 
 
 def test_extra_fields_accept_ints_and_flags() -> None:
@@ -281,6 +315,7 @@ def test_to_dict_holds_plain_values() -> None:
     assert set(data) == {f.name for f in dataclasses.fields(CleanRecordDetail)}
     assert type(data["finish_reason"]) is int
     assert data["finish_reason"] == 56
+    assert data["raw_finish_reason"] == 56
     assert data["area_ids"] == [4]
     assert data["end"] is None
 
