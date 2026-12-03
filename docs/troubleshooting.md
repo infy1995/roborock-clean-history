@@ -1,0 +1,77 @@
+# Troubleshooting
+
+## Debug logging
+
+On the integration's page (Settings > Devices & services > Roborock Dashboard)
+choose "Enable debug logging", reproduce the problem, then disable it again to
+download the log. Or add this to `configuration.yaml` and restart:
+
+```yaml
+logger:
+  logs:
+    custom_components.roborock_dashboard: debug
+```
+
+## Log messages to look for
+
+Vacuums are named by the last four characters of their id (`...ABCD`).
+
+| Message | Meaning |
+| --- | --- |
+| `No loaded core Roborock entry (1 found); setup will be retried` | The core Roborock integration is not loaded (yet). |
+| `Attached V1 coordinator ...ABCD of core entry <id>` | The integration picked up a vacuum. |
+| `Core entry <id> announced a <type> coordinator; not V1, ignored` | A device of core that does not use the V1 protocol; it gets no entities. |
+| `Core entry <id> is not loaded (<state>); waiting for its coordinators` | One core entry is not loaded; its vacuums appear once it is. |
+| `Core device of ...ABCD not registered yet; waiting` | The entities are added once core has created the device. |
+| `Live timeline of ...ABCD: 12 events, 3 new` | A successful read of the live timeline. |
+| `Live timeline refresh of ...ABCD failed: <error type>` | A request failed; the old state is kept. |
+| `Status update of ...ABCD ignored: <error type>` | A status update from core could not be processed. |
+| `Live timeline paging stopped at 20 pages` | A very long timeline was cut off in one read. |
+| `A live clean listener failed` | An entity or websocket subscriber raised an error (logged with details, also without debug logging). |
+| `Card bundle roborock-dashboard-card.js not found; the dashboard card will not load (release builds include it)` | Warning: the integration was installed without the built card. |
+| `Registering the card resource <url>`, `Updating the card resource to <url>`, `Card resource <url> is already registered` | The card resource was added, updated or found. |
+| `YAML-mode resources; adding <url> as an extra JS URL` | The card was added as an extra module because resources are defined in YAML. |
+| `No vacuum found for <entity id>` | A [websocket](websocket.md) request named an entity that does not belong to a known vacuum. |
+
+## Common checks
+
+**Setup stops with a message.** Set up the core Roborock integration first. Only
+one configuration of Roborock Dashboard is possible.
+
+**No entities.** Check that the core Roborock integration is loaded and works,
+and that the vacuum uses the Roborock V1 protocol. The entities are on the
+vacuum's device page; "Live timeline events" is listed under diagnostics.
+
+**The entities stay empty.** Look at the `supports_live` attribute of the "Last
+clean event" sensor. If it is false, the robot does not report the "clean
+timeline" feature (see [Robot support](entities.md#robot-support)), and no
+refresh lines appear in the log. If it is true, note that the entities fill only
+while a clean runs; the sensors are also empty after a restart until the next
+clean.
+
+**Steps appear late, or dock steps are missing.** Some delay is normal. See
+[When the timeline is read](entities.md#when-the-timeline-is-read) and
+[the limitations](entities.md#between-cleans-restarts-and-limitations). A
+shorter "Live refresh interval" reads more often, but still only when core
+updates the vacuum.
+
+**The card is missing or reports an unknown card type.** Restart Home Assistant
+after installing, then reload the browser page. Check that the resource exists
+(see [Dashboard card](card.md#how-it-is-registered)) and look for the card
+bundle warning in the log.
+
+## Reporting a problem
+
+Open an issue at <https://github.com/infy1995/roborock-dashboard/issues> with:
+
+- your robot model, Home Assistant version and integration version;
+- whether the core Roborock integration works;
+- what happened and what you expected, and the relevant log lines.
+
+The integration's log lines do not include tokens or your account email and
+shorten vacuum ids. They can still contain entity ids (which may include the
+name you gave the vacuum), and a downloaded log or an error traceback can hold
+more. Check everything before attaching it and remove tokens, your account email
+and maps.
+
+For security reports see [SECURITY.md](../SECURITY.md).
