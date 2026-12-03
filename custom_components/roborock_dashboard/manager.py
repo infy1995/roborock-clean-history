@@ -11,19 +11,37 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from roborock import RoborockInCleaning
+from roborock import RoborockInCleaning, RoborockStateCode
 
 from .const import (
     CONF_LIVE_INTERVAL,
     DEFAULT_LIVE_INTERVAL,
     DOMAIN,
+    LIVE_TAIL_MAX_SECONDS,
+    LIVE_TAIL_QUIET_SECONDS,
     MAX_LIVE_INTERVAL,
     MIN_LIVE_INTERVAL,
+    THROTTLE_SLACK_SECONDS,
 )
 from .parsing import CleanTimeline, CleanTimelineEvent, CleanTimelineEventType
 from .source import CleanDataSource, RawCommandSource
 
 _LOGGER = logging.getLogger(__name__)
+
+# States in which a robot that finished a clean is still busy with its dock.
+_DOCK_ACTIVITY_STATES = frozenset(
+    {
+        RoborockStateCode.returning_home,
+        RoborockStateCode.docking,
+        RoborockStateCode.emptying_the_bin,
+        RoborockStateCode.washing_the_mop,
+        RoborockStateCode.washing_the_mop_2,
+        RoborockStateCode.going_to_wash_the_mop,
+        RoborockStateCode.attaching_the_mop,
+        RoborockStateCode.detaching_the_mop,
+        RoborockStateCode.back_to_dock_washing_duster,
+    }
+)
 
 type LiveListener = Callable[[LiveClean, tuple[CleanTimelineEvent, ...]], None]
 
@@ -57,6 +75,15 @@ def is_clean_active(status: Any) -> bool:
     """
     in_cleaning = _read(status, "in_cleaning")
     return in_cleaning is not None and in_cleaning != RoborockInCleaning.complete
+
+
+def is_dock_busy(status: Any) -> bool:
+    """Whether the robot's state is a dock activity (or the way to the dock).
+
+    This only keeps the reading going after a clean; it never starts one.
+    """
+    state = _read(status, "state")
+    return isinstance(state, int) and state in _DOCK_ACTIVITY_STATES
 
 
 def _room_id(timeline: CleanTimeline) -> int | None:
@@ -105,15 +132,22 @@ class VacuumManager:
         self.source: CleanDataSource = RawCommandSource(coordinator.properties_api)
         self.live = LiveClean(**self._status_fields())
         self._listeners: list[LiveListener] = []
-        self._unsubscribe_status: Callable[[], None] | None = None
+        self._unsubscribe_updates: Callable[[], None] | None = None
         self._stopped = False
         # The one refresh in flight, if any (a request per vacuum at a time).
         self._task: asyncio.Task[None] | None = None
         # Set when an attempt starts, so failed attempts are throttled too.
         self._last_refresh: float | None = None
         self._was_active = False
-        # One more refresh after the activity ends, for the closing events.
+        # One refresh that skips the throttle: right after the activity ends,
+        # and once more when the tail ends.
         self._final_pending = False
+        # While the dock may still add events after a clean: when the tail ends
+        # at the latest, and when it ends unless dock activity is seen again.
+        self._tail: tuple[float, float] | None = None
+        # The clean whose events were handled and how many of them. Kept when
+        # ``live.timeline`` is cleared, as the robot may answer with it again.
+        self._handled: tuple[int | None, int] = (None, 0)
         # Events found when the manager starts mid-clean are not fired.
         self._baseline_pending = False
         _LOGGER.debug("Manager created for vacuum %s", short_id(self.duid))
@@ -168,11 +202,14 @@ class VacuumManager:
         }
 
     async def async_start(self) -> None:
-        """Subscribe to status updates; take the baseline in the background."""
+        """Subscribe to core's updates; take the baseline in the background.
+
+        The coordinator calls its listeners after every poll and for every
+        device push; the status trait itself only reports pushes.
+        """
         if self._stopped:
             return
-        status = self.coordinator.properties_api.status
-        self._unsubscribe_status = status.add_update_listener(self._on_status)
+        self._unsubscribe_updates = self.coordinator.async_add_listener(self._on_update)
         self.live = replace(self.live, **self._status_fields())
         self._was_active = self.live.active
         _LOGGER.debug("Manager for %s started", short_id(self.duid))
@@ -181,8 +218,8 @@ class VacuumManager:
             self._schedule()
 
     @callback
-    def _on_status(self) -> None:
-        """Track the status core just updated (runs on the event loop)."""
+    def _on_update(self) -> None:
+        """Track the status after a core update (runs on the event loop)."""
         if self._stopped:
             return
         try:
@@ -194,6 +231,7 @@ class VacuumManager:
                 # abandon a request that would still deliver them.
                 self._cancel_refresh()
                 self._final_pending = False
+                self._tail = None
                 self.live = replace(
                     self.live,
                     timeline=CleanTimeline(None, []),
@@ -203,6 +241,13 @@ class VacuumManager:
                 self._baseline_pending = False
             elif was_active and not active:
                 self._final_pending = True
+                now = time.monotonic()
+                self._tail = (
+                    now + LIVE_TAIL_MAX_SECONDS,
+                    now + LIVE_TAIL_QUIET_SECONDS,
+                )
+            elif self._tail is not None:
+                self._follow_tail(*self._tail)
             changed = any(
                 getattr(self.live, key) != value for key, value in fields.items()
             )
@@ -217,11 +262,22 @@ class VacuumManager:
                 type(err).__name__,
             )
 
+    def _follow_tail(self, latest_end: float, quiet_end: float) -> None:
+        """Extend the tail while the dock is busy, or end it with one refresh."""
+        now = time.monotonic()
+        busy = is_dock_busy(self.coordinator.properties_api.status)
+        if now >= latest_end or (not busy and now >= quiet_end):
+            self._tail = None
+            self._final_pending = True
+        elif busy:
+            self._tail = (latest_end, now + LIVE_TAIL_QUIET_SECONDS)
+
     async def async_refresh_live(self, force: bool = False) -> None:
         """Refresh the live timeline now, if the throttle and state allow it.
 
-        ``force`` skips the throttle and the active check, not the one-request
-        limit or the support check.
+        The state allows it during a clean and in the tail after it. ``force``
+        skips the throttle and the state check, not the one-request limit or the
+        support check.
         """
         await self._wait_for(self._schedule(force))
 
@@ -239,13 +295,13 @@ class VacuumManager:
         if self._stopped or self._task is not None or not self.source.supports_live:
             return None
         final = self._final_pending
-        if not (force or final or self.live.active):
+        if not (force or final or self.live.active or self._tail is not None):
             return None
         now = time.monotonic()
         if (
             not (force or final)
             and self._last_refresh is not None
-            and now - self._last_refresh < self.live_interval
+            and now - self._last_refresh < self.live_interval - THROTTLE_SLACK_SECONDS
         ):
             return None
         self._last_refresh = now
@@ -271,8 +327,8 @@ class VacuumManager:
         if self._task is task:
             self._task = None
         if self._final_pending and not self._stopped:
-            # The clean ended while this request was running: take the closing
-            # events now, as no status update may follow for hours.
+            # The clean or its tail ended while this request was running: take
+            # the closing events now instead of waiting for another update.
             self._schedule()
 
     async def _refresh(self) -> None:
@@ -289,16 +345,7 @@ class VacuumManager:
                 type(err).__name__,
             )
             return
-        if self._baseline_pending:
-            fired: tuple[CleanTimelineEvent, ...] = ()
-            self._baseline_pending = False
-        elif timeline.begin != previous.begin or len(timeline.events) < len(
-            previous.events
-        ):
-            # A new clean, or a list that was rebuilt shorter: all of it is new.
-            fired = tuple(timeline.events)
-        else:
-            fired = tuple(timeline.events[len(previous.events) :])
+        fired = self._take_new_events(timeline)
         self.live = replace(
             self.live,
             **self._status_fields(),
@@ -314,6 +361,22 @@ class VacuumManager:
         )
         self._notify(fired)
 
+    def _take_new_events(
+        self, timeline: CleanTimeline
+    ) -> tuple[CleanTimelineEvent, ...]:
+        """Return the events not handled yet and remember them as handled."""
+        begin, count = self._handled
+        if timeline.begin != begin or len(timeline.events) < count:
+            # A new clean, or a list that was rebuilt shorter: all of it is new.
+            count = 0
+        if self._baseline_pending:
+            self._baseline_pending = False
+            count = len(timeline.events)
+        # An empty answer names no clean: keep what is known about the last one.
+        if timeline.begin is not None:
+            self._handled = (timeline.begin, len(timeline.events))
+        return tuple(timeline.events[count:])
+
     def _notify(self, fired: tuple[CleanTimelineEvent, ...]) -> None:
         for listener in tuple(self._listeners):
             try:
@@ -324,7 +387,9 @@ class VacuumManager:
     async def async_stop(self) -> None:
         """Stop collecting. Safe to call more than once or before the start ends."""
         self._stopped = True
-        unsubscribe, self._unsubscribe_status = self._unsubscribe_status, None
+        self._final_pending = False
+        self._tail = None
+        unsubscribe, self._unsubscribe_updates = self._unsubscribe_updates, None
         if unsubscribe is not None:
             unsubscribe()
         task = self._task

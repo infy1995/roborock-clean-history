@@ -55,10 +55,14 @@ Reads are done directly through core's library (`properties_api.command.send`,
 which returns the device answer), not through the HA service
 `vacuum.send_command`, which returns nothing.
 
-Data flow of the live clean: core's coordinator publishes a status update, the
-per-vacuum `VacuumManager` (`manager.py`) tracks it and, throttled by
-`live_refresh_seconds`, asks its `CleanDataSource` (`source.py`) for the live
-timeline. The manager keeps the result as a `LiveClean` and notifies its
+Data flow of the live clean: core's coordinator calls its listeners after every
+poll and for every device push, and the per-vacuum `VacuumManager`
+(`manager.py`) is one of them (`coordinator.async_add_listener`; the library's
+status trait listeners only see pushes). The manager tracks the status and,
+during a clean and in the tail after it while the dock is busy, asks its
+`CleanDataSource` (`source.py`) for the live timeline, throttled by
+`live_refresh_seconds`. It has no timers of its own, so the tail also ends on a
+coordinator update. The manager keeps the result as a `LiveClean` and notifies its
 listeners with the new events: the entities (`event.py`, `sensor.py`) and the
 `roborock_dashboard/live` and `roborock_dashboard/subscribe_live` websocket
 commands.

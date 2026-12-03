@@ -1,4 +1,5 @@
 import logging
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -23,20 +24,28 @@ from custom_components.roborock_dashboard.manager import (
     VacuumManager,
     async_get_managers,
 )
-from tests.live_helpers import make_properties_api
+from tests.live_helpers import FakeCoordinator, make_properties_api
 
 
 def _coordinator(
     duid: str,
     device_info: dict | None = None,
     kind: type = RoborockDataUpdateCoordinator,
+    properties_api: SimpleNamespace | None = None,
 ) -> Mock:
-    """Return a stand-in that core's ``isinstance`` checks accept as ``kind``."""
+    """Return a stand-in that core's ``isinstance`` checks accept as ``kind``.
+
+    Its listeners and ``poll`` are those of a ``FakeCoordinator``.
+    """
+    fake = FakeCoordinator(properties_api or make_properties_api(), duid, device_info)
     return Mock(
         spec=kind,
-        duid=duid,
-        device_info=device_info or {},
-        properties_api=make_properties_api(),
+        duid=fake.duid,
+        device_info=fake.device_info,
+        properties_api=fake.properties_api,
+        listeners=fake.listeners,
+        async_add_listener=fake.async_add_listener,
+        poll=fake.poll,
     )
 
 
