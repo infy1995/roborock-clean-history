@@ -1385,3 +1385,18 @@ async def test_an_on_demand_request_holds_back_the_fill(
     await poll(hass, core)
     assert robot.records == [BASE + 1, BASE + 2]
     await manager.async_stop()
+
+
+async def test_listed_ids_beyond_the_retention_are_logged_on_change(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    source = FakeRecords(*ids(12))
+    history = await load(hass, source, retention=10)
+    await drain(history)
+    source.ids.append(BASE + 13)
+    await drain(history)
+    await history.async_stop()
+    assert [line for line in history_log(caplog) if "not fetched" in line] == [
+        f": {count} listed records are older than the newest 10 kept and not fetched"
+        for count in (2, 3)
+    ]

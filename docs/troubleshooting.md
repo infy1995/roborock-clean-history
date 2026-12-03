@@ -31,6 +31,7 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `History of ...ABCD loaded: 20 records (store <file name>)` | The [clean history](entities.md#clean-history) was read at startup. |
 | `History of ...ABCD: new history, 20 listed records form the silent backlog` | A history was created; these cleans are not new. |
 | `History of ...ABCD: 3 records missing` | How many records the history still lacks; logged when the number changes. |
+| `History of ...ABCD: 3 listed records are older than the newest 10 kept and not fetched` | The robot lists more cleans than the history keeps (or its clock was set back); logged when the number changes. |
 | `History of ...ABCD: fetching record <id>` | A record is requested. The id is the time the clean began. |
 | `History of ...ABCD: record <id> fetched (silent), 20 cached` | The record was added; `new` instead of `silent` marks a new clean. |
 | `History of ...ABCD: 3 records pending, fetch waits: <reason>` | No request for now: `clean active`, `dock tail`, `timeline request in flight`, `record request in flight`, `last core update failed` or `waiting for retry`. Logged when the reason changes. |

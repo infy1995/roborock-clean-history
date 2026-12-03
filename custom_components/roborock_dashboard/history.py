@@ -111,6 +111,7 @@ class CleanHistory:
         self._logged_missing: int | None = None
         self._logged_wait: str | None = None
         self._logged_list_error: str | None = None
+        self._logged_older = 0
         # Whether records of the silent backlog are still to be fetched.
         self._filling = False
 
@@ -344,10 +345,14 @@ class CleanHistory:
 
     def _missing(self, listed: list[int]) -> list[int]:
         """Return the ids to be cached that are not, newest first."""
-        # Only ids that would stay in the cache are wanted, so a pruned id is not
-        # fetched again.
-        wanted = sorted({*listed, *self._records}, reverse=True)[: self.retention]
-        return [record_id for record_id in wanted if record_id not in self._records]
+        return [i for i in self._wanted(listed) if i not in self._records]
+
+    def _wanted(self, listed: list[int]) -> list[int]:
+        """Return the ids that belong in the cache, newest first."""
+        # Only these are requested, so a pruned id is not fetched again. Ids are
+        # begin times: if the robot's clock were set back while the cache is full,
+        # new cleans would count as old ones here.
+        return sorted({*listed, *self._records}, reverse=True)[: self.retention]
 
     def _pending(self) -> list[int]:
         """Return the missing ids that will still be requested."""
@@ -360,6 +365,16 @@ class CleanHistory:
         """Log changes of the number of missing records and the end of a fill."""
         if not (listed := self._listed()) or self._known is None:
             return
+        older = len(set(listed) - set(self._wanted(listed)) - self._records.keys())
+        if older != self._logged_older:
+            self._logged_older = older
+            _LOGGER.debug(
+                "History of %s: %d listed records are older than the newest %d kept "
+                "and not fetched",
+                short_id(self.duid),
+                older,
+                self.retention,
+            )
         missing = self._missing(listed)
         if len(missing) != self._logged_missing:
             self._logged_missing = len(missing)

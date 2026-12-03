@@ -223,7 +223,7 @@ sent; the rest of the integration works as before.
 ## Options
 
 Choose Configure on the integration (Settings > Devices & services > Roborock
-Dashboard). Saving reloads the integration.
+Dashboard). Changing an option reloads the integration.
 
 | Option | Range | Default | What it does |
 | --- | --- | --- | --- |
