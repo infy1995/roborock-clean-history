@@ -1524,6 +1524,30 @@ def pending_again(hass_storage: dict[str, Any]) -> list[int]:
     return hass_storage[KEY]["data"]["reread"]
 
 
+@pytest.fixture
+def existing(hass_storage: dict[str, Any]) -> None:
+    """A history that exists already, so what the robot lists is news."""
+    data: dict[str, Any] = {"records": [], "known": []}
+    hass_storage[KEY] = {"key": KEY, "version": 1, "minor_version": 1, "data": data}
+
+
+@pytest.mark.parametrize("asked", [False, True])
+async def test_an_early_record_of_the_backlog_is_not_read_again(
+    hass: HomeAssistant, hass_storage: dict[str, Any], asked: bool
+) -> None:
+    source = FakeRecords(BASE)
+    history = await load(hass, source)  # the first list: not news
+    if asked:
+        await history.async_ensure(BASE, early=True)
+    else:
+        await history.async_fetch_next(early=True)
+    assert await history.async_fetch_next() is None
+    assert source.calls == [BASE]
+    await history.async_stop()
+    assert pending_again(hass_storage) == []
+
+
+@pytest.mark.usefixtures("existing")
 async def test_an_early_record_waits_in_the_store_to_be_read_again(
     hass: HomeAssistant, hass_storage: dict[str, Any]
 ) -> None:
@@ -1548,6 +1572,7 @@ async def test_an_early_record_waits_in_the_store_to_be_read_again(
     assert hass_storage[KEY]["data"]["records"][0]["record"]["begin"] == BASE + 2
 
 
+@pytest.mark.usefixtures("existing")
 async def test_an_unchanged_second_read_notifies_nobody(
     hass: HomeAssistant, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1590,6 +1615,7 @@ async def test_older_or_odd_pending_second_reads_keep_the_history(
     await history.async_stop()
 
 
+@pytest.mark.usefixtures("existing")
 @pytest.mark.parametrize("on_load", [False, True])
 async def test_a_pruned_record_is_not_read_again(
     hass: HomeAssistant,
@@ -1612,6 +1638,7 @@ async def test_a_pruned_record_is_not_read_again(
     assert BASE not in pending_again(hass_storage)
 
 
+@pytest.mark.usefixtures("existing")
 async def test_a_record_the_robot_no_longer_lists_is_not_read_again(
     hass: HomeAssistant,
     hass_storage: dict[str, Any],
@@ -1631,6 +1658,7 @@ async def test_a_record_the_robot_no_longer_lists_is_not_read_again(
     assert pending_again(hass_storage) == []
 
 
+@pytest.mark.usefixtures("existing")
 async def test_an_early_record_beyond_the_retention_is_not_pending(
     hass: HomeAssistant, hass_storage: dict[str, Any]
 ) -> None:

@@ -35,7 +35,7 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `History of ...ABCD: 3 records missing` | How many records the history still lacks; logged when the number changes. |
 | `History of ...ABCD: 3 listed records are older than the newest 10 kept and not fetched` | The robot lists more cleans than the history keeps (or its clock was set back); logged when the number changes. |
 | `History of ...ABCD: fetching record <id>` | A record is requested. The id is the time the clean began. |
-| `History of ...ABCD: record <id> read while the dock works; it will be read again afterwards` | The record was read early, after the timeline reported the end of the task. |
+| `History of ...ABCD: record <id> read while the dock works; it will be read again afterwards` | A new record was read early, after the timeline reported the end of the task. |
 | `History of ...ABCD: 1 records to be read again after the dock work` | Such records were still waiting when the history was loaded. |
 | `History of ...ABCD: 1 records to read again, wait: <reason>` | The second read is held back, for the reasons listed for `fetch waits` below. Not logged while the dock works. |
 | `History of ...ABCD: reading record <id> again after the dock work` | The second read is requested. |

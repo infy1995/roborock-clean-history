@@ -266,15 +266,16 @@ How the history is filled:
 - A client of the [websocket API](websocket.md#roborock_dashboardrecord) can ask
   for a listed record that is not stored yet. It is then read at once, under the
   same conditions and never beside another request.
-- A record asked while reading after a clean had not ended (by the history or
-  by a client) may have been taken before the robot finished it. It is asked once
-  more after the dock work, at the time the record would have been read without
-  the live timeline. Missing records go first, and it counts as one of the
-  requests above. The stored record is replaced without announcing a new clean.
-  If that request fails, the stored record is kept and the request is retried
-  like any other. If a new clean starts first, it waits until that clean is over.
-  It survives a restart, and is dropped if the record is no longer kept or the
-  robot no longer lists it.
+- The record of a new clean asked while reading after a clean had not ended (by
+  the history or by a client) may have been taken before the robot finished it.
+  It is asked once more after the dock work, at the time the record would have
+  been read without the live timeline. Records that are not new, such as those of
+  the first fill, are not. Missing records go first, and the second read counts
+  as one of the requests above. The stored record is replaced without announcing
+  a new clean. If that request fails, the stored record is kept and the request
+  is retried like any other. If a new clean starts first, it waits until that
+  clean is over. It survives a restart, and is dropped if the record is no longer
+  kept or the robot no longer lists it.
 - The first fill therefore takes a while: a robot keeps about 20 cleans, which
   is about 10 to 20 minutes of idle time.
 - A request that fails while reading after a clean has not ended is not

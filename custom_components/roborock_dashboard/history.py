@@ -133,8 +133,8 @@ class CleanHistory:
     first, so they are announced in the order the cleans happened. The silent
     ones follow, newest first.
 
-    A record read while the dock was still working ("early") is read once more
-    after that work, when no record is missing.
+    A new record read while the dock was still working ("early") is read once
+    more after that work, when no record is missing.
     """
 
     def __init__(
@@ -682,7 +682,8 @@ class CleanHistory:
         self._known.add(record_id)
         self._records[record_id] = record
         self._prune()
-        if early and record_id in self._records:
+        # Only a clean that is news can be the one the dock is working on.
+        if early and not silent and record_id in self._records:
             self._reread.add(record_id)
             _LOGGER.debug(
                 "History of %s: record %s read while the dock works; it will be "
