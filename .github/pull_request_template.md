@@ -4,5 +4,5 @@
 
 - [ ] Tests added or updated
 - [ ] Coverage stays at 100% (Python and card)
-- [ ] Entry added under `## [Unreleased]` in `CHANGELOG.md` (the `changelog` check requires it; the `no-changelog` label is only for changes nobody needs to know about)
+- [ ] Users notice the change: entry added under `## [Unreleased]` in `CHANGELOG.md`. They do not (refactor, tests, CI, tooling): `no-changelog` label instead
 - [ ] No private data (tokens, account email, maps)

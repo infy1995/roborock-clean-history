@@ -81,10 +81,11 @@ A change that adds behaviour must be understandable from a debug log.
 
 ## Pull requests and commits
 
-- Every pull request documents itself: an entry under `## [Unreleased]` in
-  `CHANGELOG.md`, written for users, under the heading for its type (see
-  [Changelog entries](CONTRIBUTING.md#changelog-entries)). Only changes nobody
-  needs to know about get the `no-changelog` label instead.
+- Every pull request documents itself. `CHANGELOG.md` is for users: a change
+  they can notice gets an entry under `## [Unreleased]`, under the heading for
+  its type (see [Changelog entries](CONTRIBUTING.md#changelog-entries)).
+  Refactors, tests, CI, build, tooling and developer notes get no entry but the
+  `no-changelog` label.
 - User-visible behaviour is documented in the same pull request: the matching
   page in `docs/`, and the README only for what is needed before and right after
   installing. Developer notes go into `CONTRIBUTING.md` or `ARCHITECTURE.md`.
@@ -103,6 +104,6 @@ A change that adds behaviour must be understandable from a debug log.
 ## Review
 
 Besides correctness, a review checks that the pull request keeps the rules
-above, in particular: tests and coverage, debug logging, its own changelog entry
-and documentation, and up-to-date `AGENTS.md` and `ARCHITECTURE.md`. A missing
-one is an important finding.
+above, in particular: tests and coverage, debug logging, its own documentation
+and, for a change users can notice, changelog entry, and up-to-date `AGENTS.md`
+and `ARCHITECTURE.md`. A missing one is an important finding.

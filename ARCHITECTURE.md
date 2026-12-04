@@ -193,9 +193,10 @@ is a placeholder that does not use the websocket commands yet.
 
 ## Tests
 
-The tests are grouped by area. `tests/integration/` runs against a real Home
-Assistant test instance with a faked core coordinator (`tests/live_helpers.py`);
-the tests of the parsers in `tests/parsing/` need no instance.
+The tests are grouped by area. `tests/integration/` covers the integration,
+mostly against a real Home Assistant test instance with a faked core coordinator
+(`tests/live_helpers.py`); the tests of the parsers in `tests/parsing/` need no
+instance.
 `tests/integration/test_core_compat.py` warns when core changes the internals
 the integration relies on. `tests/repo/` guards the scripts, workflows,
 documentation, fixtures and the old project name. Shared fixtures, helpers and

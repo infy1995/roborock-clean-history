@@ -96,17 +96,18 @@ For security reports see `SECURITY.md`.
 
 ## Changelog entries
 
-Every pull request must change `CHANGELOG.md` (the file at the repository root)
-with an entry under `## [Unreleased]`. The `changelog` check enforces this and
-fails with the fix in its message. Pick the Keep a Changelog heading by type:
-`feat` goes under `### Added`, `fix` under `### Fixed`, and everything else
-(docs, tests, CI, refactors, chores) under `### Changed`. Several entries under
-one heading are fine.
+`CHANGELOG.md` (the file at the repository root) is for users: it lists only
+what they can notice, such as a new feature, a fix, changed behaviour or a new
+minimum version. A pull request with such a change adds an entry under
+`## [Unreleased]`. Pick the Keep a Changelog heading by type: `feat` goes under
+`### Added`, `fix` under `### Fixed`, and other changes users notice under
+`### Changed`. Several entries under one heading are fine.
 
-The only exemptions are pull requests opened by a bot account such as
-`dependabot[bot]` and pull requests with the `no-changelog` label. Use the label
-only when nobody, neither users nor contributors, needs to know about the change,
-for example a typo fix in a code comment. When in doubt, write the entry. The
+A pull request that users cannot notice (refactors, tests, CI, build and
+tooling, developer notes) gets the `no-changelog` label instead of an entry; it
+still appears in the list of pull requests on the release page. The `changelog`
+check fails a pull request that has neither and says so in its message. Pull
+requests opened by a bot account such as `dependabot[bot]` are exempt. The
 release bump needs no exemption because it changes the changelog itself.
 
 Entries are shown to users in Home Assistant's update dialog and on the GitHub

@@ -7,11 +7,12 @@ of the files it changes, one per line; AUTHOR_FILE holds the login of the
 author. The title comes only from the `PR_TITLE` environment variable, so it is
 never interpolated into a shell command.
 
-Every pull request must change `CHANGELOG.md` at the repository root, whatever
-its Conventional Commit type. Exempt are: a pull request with the
-`no-changelog` label (matched case-insensitively) and a pull request opened by a
-bot account (a login ending in `[bot]`, such as dependabot[bot]). There is no
-title-based exemption: the release bump changes the changelog anyway.
+`CHANGELOG.md` at the repository root lists what users can notice. A pull
+request must change it or carry the `no-changelog` label (matched
+case-insensitively), which says that users cannot notice the change. A pull
+request opened by a bot account (a login ending in `[bot]`, such as
+dependabot[bot]) is exempt. There is no title-based exemption: the release bump
+changes the changelog anyway.
 
 Exit code 1 (with a message on stderr) when the changelog is required and
 missing, 2 on wrong arguments.
@@ -27,8 +28,8 @@ CHANGELOG = "CHANGELOG.md"
 EXEMPT_LABEL = "no-changelog"
 # Static on purpose: the title never goes into a workflow command.
 ANNOTATION = (
-    "Every pull request needs an entry under `## [Unreleased]` in CHANGELOG.md, "
-    "or the no-changelog label."
+    "A change users notice needs an entry under `## [Unreleased]` in "
+    "CHANGELOG.md, any other the no-changelog label."
 )
 
 
@@ -43,10 +44,11 @@ def check(
     ):
         return None
     return (
-        f"The pull request {title.strip()!r} does not change {CHANGELOG}. Every "
-        f"pull request needs an entry under `## [Unreleased]` in {CHANGELOG}; "
-        "use `### Added` for feat, `### Fixed` for fix and `### Changed` for "
-        f"docs, tests, CI and refactors; or add the label `{EXEMPT_LABEL}`."
+        f"The pull request {title.strip()!r} does not change {CHANGELOG}. If "
+        f"users can notice the change, add an entry under `## [Unreleased]` in "
+        f"{CHANGELOG}: `### Added` for feat, `### Fixed` for fix, `### Changed` "
+        "otherwise. If they cannot (refactor, tests, CI, tooling), add the "
+        f"label `{EXEMPT_LABEL}`."
     )
 
 

@@ -9,22 +9,6 @@ changes bump the minor version.
 
 ## [Unreleased]
 
-### Changed
-
-- For contributors: the WSL test script runs the tests from a copy on the Linux
-  disk, which is several times faster.
-- For contributors: more lint rules are checked.
-- For contributors: the code and the scripts are type-checked with mypy in
-  strict mode.
-- For contributors: optional pre-commit hooks run the linters, the type check
-  and basic file checks.
-- For contributors: the tracking of clean activity moved out of the vacuum
-  manager into modules of its own; behaviour is unchanged.
-- For contributors: the persistence of the clean history, its retries and its
-  progress messages are modules of their own; the stored files are unchanged.
-- For contributors: the tests are grouped by area, into integration, parsing and
-  repository tests.
-
 ## [0.4.1] - 2026-12-04
 
 ### Changed
