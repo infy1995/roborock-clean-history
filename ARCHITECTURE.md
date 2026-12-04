@@ -79,7 +79,7 @@ followed by `clean_start` or `clean_resume`. A new clean or end closes it
 again. A read made during the clean never opens it.
 
 The source returns parsed models and reads room names from core's current map
-(`room_names()`, sending nothing). The manager keeps them in `LiveClean`
+(`room_names()`, sending nothing; if that read fails, the old names are kept). The manager keeps them in `LiveClean`
 (`live.py`, which also works out which events are new) and calls its listeners
 with the state and those events. The listeners are the entities and the
 subscriptions of the `roborock_dashboard/subscribe_live` websocket command;
@@ -155,10 +155,11 @@ queued: a refused caller asks again.
 
 ## The data source seam
 
-Clean data (the live timeline, record ids, records and what the robot supports)
-reaches the manager and the history only through `CleanDataSource`:
-`supports_live`, `supports_history`, `live_timeline`, `record_ids` and
-`record`. The seam does not cover the rest: `manager.py` reads core's status
+Clean data (the live timeline, record ids, records, room names and what the
+robot supports) reaches the manager and the history only through
+`CleanDataSource`: `supports_live`, `supports_history`, `live_timeline`,
+`record_ids`, `record` and `room_names`. The seam does not cover the rest:
+`manager.py` reads core's status
 trait (through `activity.py` and `live.py`) and the coordinator's
 `last_update_success` itself, subscribes to the coordinator for its updates,
 and creates the `RawCommandSource`.
@@ -201,5 +202,7 @@ the tests of the parsers in `tests/parsing/` need no instance.
 `tests/integration/test_core_compat.py` warns when core changes the internals
 the integration relies on. `tests/repo/` guards the scripts, workflows,
 documentation, fixtures and the old project name. Shared fixtures, helpers and
-data stay directly in `tests/`. A development Home Assistant is described in
+data stay directly in `tests/`. `tests/fixtures/websocket/` holds example
+payloads of the websocket commands, compared with what the integration sends and
+copied for the card by `scripts/card_common.sh`. A development Home Assistant is described in
 [dev/README.md](dev/README.md).

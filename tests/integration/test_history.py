@@ -1693,3 +1693,21 @@ async def test_change_listener_fires_on_give_up(
     assert changes == 1
     await history.async_stop()
     history.async_observe()  # stopped -> not ready
+
+
+async def test_change_listener_added_before_the_load_hears_of_it(
+    hass: HomeAssistant,
+) -> None:
+    source = FakeRecords(BASE + 1)
+    first = await load(hass, source)
+    assert await first.async_fetch_next() is not None
+    await first.async_stop()
+
+    history = CleanHistory(hass, DUID, source, 30)
+    seen: list[tuple[int, bool]] = []
+    history.add_change_listener(
+        lambda: seen.append((len(history.entries()), history.complete))
+    )
+    await history.async_load()
+    assert seen == [(1, True)]
+    await history.async_stop()

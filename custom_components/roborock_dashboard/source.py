@@ -59,7 +59,10 @@ class CleanDataSource(Protocol):
         ...
 
     def room_names(self) -> dict[int, str]:
-        """Return ``{segment_id: name}`` from the current map; sends nothing."""
+        """Return ``{segment_id: name}`` from the current map; sends nothing.
+
+        Empty if core has no map or rooms. Raises if they cannot be read.
+        """
         ...
 
 
@@ -129,18 +132,15 @@ class RawCommandSource:
 
     def room_names(self) -> dict[int, str]:
         """Return ``{segment_id: name}`` from the current map; sends nothing."""
-        try:
-            home = getattr(self._api, "home", None)
-            map_data = getattr(home, "current_map_data", None)
-            rooms = getattr(map_data, "rooms", None)
-            if rooms is None:
-                return {}
-            result: dict[int, str] = {}
-            for room in rooms:
-                segment_id = getattr(room, "segment_id", None)
-                raw_name = getattr(room, "raw_name", None)
-                if type(segment_id) is int and isinstance(raw_name, str) and raw_name:
-                    result[segment_id] = raw_name
-            return result
-        except Exception:
+        home = getattr(self._api, "home", None)
+        map_data = getattr(home, "current_map_data", None)
+        rooms = getattr(map_data, "rooms", None)
+        if rooms is None:
             return {}
+        result: dict[int, str] = {}
+        for room in rooms:
+            segment_id = getattr(room, "segment_id", None)
+            raw_name = getattr(room, "raw_name", None)
+            if type(segment_id) is int and isinstance(raw_name, str) and raw_name:
+                result[segment_id] = raw_name
+        return result

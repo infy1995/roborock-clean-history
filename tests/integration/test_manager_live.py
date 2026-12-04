@@ -1337,3 +1337,23 @@ async def test_manager_logs_room_names_unavailable_on_error(
         "Room names of ...1234 unavailable" in r.getMessage() for r in caplog.records
     )
     await manager.async_stop()
+
+
+async def test_manager_keeps_room_names_when_the_map_cannot_be_read(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    manager, core, api = make_manager(hass, FakeStatus(**IDLE))
+    rooms = [SimpleNamespace(segment_id=16, raw_name="SecretKitchen")]
+    api.home = SimpleNamespace(current_map_data=SimpleNamespace(rooms=rooms))
+    await manager.async_start()
+    caplog.clear()
+
+    api.home.current_map_data.rooms = 123
+    core.poll(**IDLE)
+    core.poll(**IDLE)
+    assert manager.live.rooms == {16: "SecretKitchen"}
+    messages = [r.getMessage() for r in caplog.records if r.name.startswith(PACKAGE)]
+    assert [m for m in messages if "Room names of" in m] == [
+        "Room names of ...1234 unavailable: TypeError"
+    ]
+    await manager.async_stop()

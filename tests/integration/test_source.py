@@ -355,12 +355,9 @@ def test_room_names_reads_current_map_without_sending() -> None:
         lambda: None,
         lambda: SimpleNamespace(current_map_data=None),
         lambda: SimpleNamespace(current_map_data=SimpleNamespace(rooms=None)),
-        lambda: SimpleNamespace(
-            current_map_data=SimpleNamespace(rooms=123),
-        ),
     ],
 )
-def test_room_names_missing_or_unreadable_returns_empty(home_factory: Any) -> None:
+def test_room_names_missing_returns_empty(home_factory: Any) -> None:
     api, send = make_api([])
     home = home_factory()
     if home is not None:
@@ -369,7 +366,15 @@ def test_room_names_missing_or_unreadable_returns_empty(home_factory: Any) -> No
     send.assert_not_awaited()
 
 
-def test_room_names_property_error_returns_empty() -> None:
+def test_room_names_that_cannot_be_iterated_raise() -> None:
+    api, send = make_api([])
+    api.home = SimpleNamespace(current_map_data=SimpleNamespace(rooms=123))
+    with pytest.raises(TypeError):
+        RawCommandSource(api).room_names()
+    send.assert_not_awaited()
+
+
+def test_room_names_property_error_is_raised() -> None:
     class BrokenHome:
         @property
         def current_map_data(self) -> Any:
@@ -377,5 +382,6 @@ def test_room_names_property_error_returns_empty() -> None:
 
     api, send = make_api([])
     api.home = BrokenHome()
-    assert RawCommandSource(api).room_names() == {}
+    with pytest.raises(RuntimeError):
+        RawCommandSource(api).room_names()
     send.assert_not_awaited()

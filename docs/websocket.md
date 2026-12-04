@@ -52,7 +52,7 @@ difference. End it with the standard `unsubscribe_events` command, passing the
 | `duration_s` | integer or null | Clean time in seconds. |
 | `begin` | integer or null | Start of the clean in the timeline (Unix time); null while the timeline is empty. |
 | `room_id` | integer or null | The room being cleaned: the last one entered or started and not yet finished. |
-| `rooms` | object | Room names from the current map, keyed by room number as a string (e.g. `{"16": "Kitchen"}`); empty if unavailable. |
+| `rooms` | object | Room names from the current map, keyed by room number as a string (e.g. `{"16": "Kitchen"}`); empty if there are none. |
 | `events` | list | The steps of the timeline, in the order the robot sends them. |
 
 Each item of `events`:

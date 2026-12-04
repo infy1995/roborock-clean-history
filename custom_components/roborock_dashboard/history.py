@@ -52,7 +52,8 @@ class CleanHistory:
         self._file = HistoryFile(hass, duid, self._cache.contents)
         self._listeners: list[HistoryListener] = []
         self._change_listeners: list[Callable[[], None]] = []
-        self._last_change_state: tuple[tuple[tuple[int, int], ...], bool] | None = None
+        # As before the load, so that what the load brings counts as a change.
+        self._last_change_state: tuple[tuple[tuple[int, int], ...], bool] = ((), False)
         self._lock = asyncio.Lock()
         self._request: asyncio.Task[CleanRecordDetail] | None = None
         self._loaded = False
@@ -94,7 +95,6 @@ class CleanHistory:
         )
         if self._cache.prune():
             self._file.save()
-        self._last_change_state = self._snapshot()
         self.async_observe()
 
     def entries(self) -> list[HistoryEntry]:
