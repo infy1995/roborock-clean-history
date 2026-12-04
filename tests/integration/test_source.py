@@ -21,8 +21,8 @@ from custom_components.roborock_dashboard.source import (
 from tests.contract import assert_live_timeline_contract, assert_record_contract
 from tests.timeline_helpers import BASE, page, stored
 
-FIXTURE = Path(__file__).parent / "fixtures" / "live_timeline_page.json"
-RECORDS = Path(__file__).parent / "fixtures" / "clean_records.json"
+FIXTURE = Path(__file__).parents[1] / "fixtures" / "live_timeline_page.json"
+RECORDS = Path(__file__).parents[1] / "fixtures" / "clean_records.json"
 
 
 def make_api(

@@ -8,8 +8,12 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.roborock_dashboard.const import DOMAIN
 from custom_components.roborock_dashboard.manager import VacuumManager
-
-from .test_setup import _announce, _coordinator, _register_core_device, _setup_ours
+from tests.integration.test_setup import (
+    _announce,
+    _coordinator,
+    _register_core_device,
+    _setup_ours,
+)
 
 __all__ = [
     "announce",

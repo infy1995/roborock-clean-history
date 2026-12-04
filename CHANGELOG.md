@@ -22,6 +22,8 @@ changes bump the minor version.
   manager into modules of its own; behaviour is unchanged.
 - For contributors: the persistence of the clean history, its retries and its
   progress messages are modules of their own; the stored files are unchanged.
+- For contributors: the tests are grouped by area, into integration, parsing and
+  repository tests.
 
 ## [0.4.1] - 2026-12-04
 

@@ -16,10 +16,9 @@ from custom_components.roborock_dashboard.card import async_register_card
 from custom_components.roborock_dashboard.const import CARD_URL, DOMAIN
 from custom_components.roborock_dashboard.history_file import history_store_key
 from custom_components.roborock_dashboard.util import short_id
+from tests.integration.test_setup import _announce, _coordinator, _setup_ours
 from tests.live_helpers import ACTIVE
 from tests.timeline_helpers import page
-
-from .test_setup import _announce, _coordinator, _setup_ours
 
 PACKAGE = "custom_components.roborock_dashboard"
 

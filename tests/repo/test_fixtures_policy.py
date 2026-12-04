@@ -4,7 +4,7 @@ from pathlib import Path
 
 from tests.fixtures_policy import MAX_BYTES, find_violations
 
-FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURES = Path(__file__).parents[1] / "fixtures"
 
 
 def test_fixtures_are_small_and_text_only() -> None:

@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from tests.test_docs import LINK, _check_target
+from tests.repo.test_docs import LINK, _check_target
 
-ROOT = Path(__file__).parent.parent
+ROOT = Path(__file__).parents[2]
 INTEGRATION = ROOT / "custom_components" / "roborock_dashboard"
 # A name in backticks that ends like a file, such as `parsing/record.py`.
 FILE_NAME = re.compile(r"`([\w./-]+\.(?:py|md|json|ya?ml|toml|txt|sh|tsx?|js))`")

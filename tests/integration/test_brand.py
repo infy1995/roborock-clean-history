@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-BRAND = Path(__file__).resolve().parent.parent / (
+BRAND = Path(__file__).resolve().parents[2] / (
     "custom_components/roborock_dashboard/brand"
 )
 RGBA = 6
