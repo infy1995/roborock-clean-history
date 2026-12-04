@@ -130,7 +130,8 @@ unless it is older than the cleans the history keeps.
 The command answers `unavailable` without a request while:
 
 - a clean is running, or reading after the last clean has not ended (see
-  [When the timeline is read](entities.md#when-the-timeline-is-read));
+  [When the timeline is read](entities.md#when-the-timeline-is-read)) and the
+  live timeline has not yet reported the end of the task;
 - another request to this vacuum is in flight: a timeline read, or a record,
   whether asked by the history or by a client;
 - the last update of the core Roborock integration failed;

@@ -9,6 +9,15 @@ changes bump the minor version.
 
 ## [Unreleased]
 
+### Changed
+
+- "Clean finished" fires within about half a minute of the end of a clean on
+  vacuums with the live timeline, instead of a few minutes later when the dock
+  has finished. The record is read as soon as the timeline reports the end of
+  the task; if it does not, and on other vacuums, the record is read after the
+  dock has finished, as before. The `roborock_dashboard/record` websocket
+  command can read a record from that moment too.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added
