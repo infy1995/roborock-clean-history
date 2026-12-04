@@ -123,10 +123,12 @@ async def test_event_entity_ignores_status_only_notifications(
     make_roborock_entry([_coordinator("a")])
     entry = await setup_ours(hass)
     manager = manager_of(entry, "a")
-    with patch.object(CleanTimelineEventEntity, "_trigger_event") as trigger:
-        with patch.object(CleanTimelineEventEntity, "async_write_ha_state") as write:
-            manager._notify(())
-            await hass.async_block_till_done()
+    with (
+        patch.object(CleanTimelineEventEntity, "_trigger_event") as trigger,
+        patch.object(CleanTimelineEventEntity, "async_write_ha_state") as write,
+    ):
+        manager._notify(())
+        await hass.async_block_till_done()
     trigger.assert_not_called()
     write.assert_not_called()
     state = hass.states.get(entity_id(hass, "event", "a", "clean_timeline"))

@@ -1,6 +1,7 @@
 """The per-vacuum clean history: cache, gentle backfill and persistence."""
 
 import asyncio
+import contextlib
 import copy
 import hashlib
 import logging
@@ -748,10 +749,8 @@ async def test_a_request_that_ignores_the_cancellation_is_discarded(
     source = FakeRecords(BASE)
 
     async def stubborn(record_id: int) -> CleanRecordDetail:
-        try:
+        with contextlib.suppress(asyncio.CancelledError):
             await asyncio.Event().wait()
-        except asyncio.CancelledError:
-            pass
         return CleanRecordDetail(begin=record_id)
 
     source.record = stubborn
@@ -1288,10 +1287,8 @@ async def test_a_discarded_answer_is_logged(
     source = FakeRecords(BASE)
 
     async def stubborn(record_id: int) -> CleanRecordDetail:
-        try:
+        with contextlib.suppress(asyncio.CancelledError):
             await asyncio.Event().wait()
-        except asyncio.CancelledError:
-            pass
         return CleanRecordDetail(begin=record_id)
 
     source.record = stubborn

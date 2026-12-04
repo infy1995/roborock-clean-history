@@ -50,6 +50,9 @@ def check(
     )
 
 
+_ARGUMENTS = 3
+
+
 def _lines(path: str) -> list[str]:
     """Return the non-empty stripped lines of a file."""
     text = Path(path).read_text(encoding="utf-8")
@@ -58,7 +61,7 @@ def _lines(path: str) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
-    if len(args) != 3:
+    if len(args) != _ARGUMENTS:
         print(__doc__.splitlines()[0], file=sys.stderr)
         print(
             "Usage: check_changelog.py LABELS_FILE FILES_FILE AUTHOR_FILE",
