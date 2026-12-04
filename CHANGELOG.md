@@ -9,6 +9,8 @@ changes bump the minor version.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-04
+
 ### Changed
 
 - "Clean finished" fires within about half a minute of the end of a clean on
