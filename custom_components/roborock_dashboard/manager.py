@@ -421,7 +421,14 @@ class VacuumManager:
             # The robot just answered: a record that may be read now need not
             # wait for the next update. (A read that finishes at once has no
             # such callback; the update that started it asks afterwards.)
-            self._schedule_history()
+            try:
+                self._schedule_history()
+            except Exception as err:  # as in a core update: log, never raise
+                _LOGGER.debug(
+                    "Record fetch of %s after the timeline read skipped: %s",
+                    short_id(self.duid),
+                    type(err).__name__,
+                )
 
     def _record_blocker(self) -> str | None:
         """Why no record may be requested from the robot now, if anything.

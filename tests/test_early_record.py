@@ -692,3 +692,26 @@ async def test_a_record_that_fails_during_the_dock_work_is_read_right_after_it(
     assert setup.manager.history.get(NEW) is not None
     # It was read after the dock work, so once is enough.
     assert await setup.poll(IDLE) == []
+
+
+async def test_an_error_after_a_timeline_read_is_contained_and_logged(
+    setup: Setup, caplog: pytest.LogCaptureFixture
+) -> None:
+    errors: list[dict[str, Any]] = []
+    asyncio.get_running_loop().set_exception_handler(
+        lambda loop, context: errors.append(context)
+    )
+    await setup.poll(ACTIVE)
+    setup.source.current = timeline(START, END)
+    await setup.gated_poll(RETURNING)
+
+    def broken(early: bool = False) -> int | None:
+        raise ValueError("SECRET-TOKEN-1f9d")
+
+    setup.manager.history.async_next_due = broken
+    await setup.release()
+    assert errors == []
+    assert "Record fetch of ...1234 after the timeline read skipped: ValueError" in (
+        caplog.text
+    )
+    assert "SECRET" not in caplog.text
