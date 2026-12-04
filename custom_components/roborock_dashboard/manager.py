@@ -450,15 +450,17 @@ class VacuumManager:
         """Let the history send one request, if one is due and the robot is free.
 
         Called on core updates and after a timeline read, at most one request per
-        update.
+        update. While the tail lasts, what is fetched is early: the history
+        reads it again later.
         """
+        early = self._tail is not None
         if (reason := self._record_blocker()) is not None:
-            self.history.async_note_wait(reason)
+            self.history.async_note_wait(reason, early)
         elif self._record_sent:
-            self.history.async_note_wait("one record request per core update")
-        elif self.history.async_next_due() is not None:
+            self.history.async_note_wait("one record request per core update", early)
+        elif self.history.async_next_due(early) is not None:
             self._record_sent = True
-            self._start_history(self.history.async_fetch_next())
+            self._start_history(self.history.async_fetch_next(early))
 
     async def async_get_record(self, record_id: int) -> CleanRecordDetail | None:
         """Return a record asked for by a user: cached, else read from the robot.
@@ -479,7 +481,9 @@ class VacuumManager:
             _LOGGER.debug("Record %s of %s not requested: %s", record_id, short, reason)
             return None
         _LOGGER.debug("Record %s of %s asked on demand", record_id, short)
-        task = self._start_history(self.history.async_ensure(record_id))
+        task = self._start_history(
+            self.history.async_ensure(record_id, early=self._tail is not None)
+        )
         # Waiting this way, a caller that goes away leaves the request running,
         # and an abandoned request does not cancel the caller.
         await asyncio.wait({task})

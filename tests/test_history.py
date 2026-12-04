@@ -1439,9 +1439,9 @@ async def test_nothing_due_starts_no_history_task(
     started: list[None] = []
     fetch_next = manager.history.async_fetch_next
 
-    async def counted() -> Any:
+    async def counted(early: bool) -> Any:
         started.append(None)
-        return await fetch_next()
+        return await fetch_next(early)
 
     manager.history.async_fetch_next = counted
     for _ in range(4):
@@ -1515,3 +1515,151 @@ async def test_listed_ids_beyond_the_retention_are_logged_on_change(
         f": {count} listed records are older than the newest 10 kept and not fetched"
         for count in (2, 3)
     ]
+
+
+# --- records read early, to be read again -----------------------------------
+
+
+def pending_again(hass_storage: dict[str, Any]) -> list[int]:
+    return hass_storage[KEY]["data"]["reread"]
+
+
+async def test_an_early_record_waits_in_the_store_to_be_read_again(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    source = FakeRecords(BASE)
+    history = await load(hass, source)
+    await history.async_fetch_next(early=True)
+    assert await history.async_fetch_next(early=True) is None
+    await history.async_stop()
+    assert pending_again(hass_storage) == [BASE]
+
+    history = await load(hass, source)
+    calls = listen(history)
+    updates: list[HistoryEntry] = []
+    history.add_update_listener(updates.append)
+    assert await history.async_fetch_next(early=True) is None
+    source.begins = {BASE: BASE + 2}
+    await history.async_fetch_next()
+    assert await history.async_fetch_next() is None
+    assert source.calls == [BASE, BASE]
+    assert history.get(BASE) == CleanRecordDetail(begin=BASE + 2)
+    assert updates == [HistoryEntry(BASE, CleanRecordDetail(begin=BASE + 2))]
+    assert calls == []
+    await history.async_stop()
+    assert pending_again(hass_storage) == []
+    assert hass_storage[KEY]["data"]["records"][0]["record"]["begin"] == BASE + 2
+
+
+async def test_an_unchanged_second_read_notifies_nobody(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    history = await load(hass, FakeRecords(BASE))
+    updates: list[HistoryEntry] = []
+    remove = history.add_update_listener(updates.append)
+    await history.async_fetch_next(early=True)
+    await history.async_fetch_next()
+    assert updates == []
+    assert f"record {BASE} read again, unchanged" in caplog.text
+    remove()
+    remove()
+    await history.async_stop()
+
+
+async def test_a_broken_update_listener_is_contained(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    source = FakeRecords(BASE)
+    history = await load(hass, source)
+
+    def broken(entry: HistoryEntry) -> None:
+        raise ValueError
+
+    history.add_update_listener(broken)
+    await history.async_fetch_next(early=True)
+    source.begins = {BASE: BASE + 2}
+    assert await history.async_fetch_next() is not None
+    assert "A clean history listener failed" in caplog.text
+    await history.async_stop()
+
+
+@pytest.mark.parametrize(
+    ("reread", "expected"),
+    [
+        (None, []),  # a store written before records were read again
+        ("junk", []),
+        ({"id": BASE}, []),
+        ([BASE, "1", True, [BASE], BASE + 50], [BASE]),
+    ],
+)
+async def test_older_or_odd_pending_second_reads_keep_the_history(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    reread: Any,
+    expected: list[int],
+) -> None:
+    data: dict[str, Any] = {
+        "records": [{"id": BASE, "record": {"begin": BASE}}],
+        "known": [BASE],
+    }
+    if reread is not None:
+        data["reread"] = reread
+    hass_storage[KEY] = {"key": KEY, "version": 1, "minor_version": 1, "data": data}
+    source = FakeRecords(BASE)
+    history = await load(hass, source)
+    assert cached(history) == [BASE]
+    await drain(history, 3)
+    assert source.calls == expected
+    await history.async_stop()
+
+
+@pytest.mark.parametrize("on_load", [False, True])
+async def test_a_pruned_record_is_not_read_again(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+    on_load: bool,
+) -> None:
+    source = FakeRecords(BASE)
+    history = await load(hass, source, retention=20 if on_load else 10)
+    await history.async_fetch_next(early=True)
+    source.ids += ids(10)
+    for _ in range(10):
+        await history.async_fetch_next(early=True)
+    if on_load:
+        await history.async_stop()
+        history = await load(hass, source, retention=10)
+    assert BASE not in cached(history)
+    assert f"record {BASE} will not be read again: pruned" in caplog.text
+    await history.async_stop()
+    assert BASE not in pending_again(hass_storage)
+
+
+async def test_a_record_the_robot_no_longer_lists_is_not_read_again(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    source = FakeRecords(BASE)
+    history = await load(hass, source)
+    await history.async_fetch_next(early=True)
+    source.ids = []  # an empty or unreadable list says nothing
+    assert await history.async_fetch_next() is None
+    source.ids = [BASE + 1]
+    await drain(history, 3)
+    assert source.calls == [BASE, BASE + 1]
+    assert f"record {BASE} will not be read again: not listed" in caplog.text
+    assert cached(history) == [BASE + 1, BASE]
+    await history.async_stop()
+    assert pending_again(hass_storage) == []
+
+
+async def test_an_early_record_beyond_the_retention_is_not_pending(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    source = FakeRecords(*ids(11))
+    history = await load(hass, source, retention=10)
+    await drain(history)  # the ten newest fill the history
+    assert await history.async_ensure(BASE + 1, early=True) is not None
+    await history.async_stop()
+    assert pending_again(hass_storage) == []

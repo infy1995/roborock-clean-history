@@ -7,7 +7,9 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import HomeAssistant
+from pytest_homeassistant.common import async_capture_events
 from roborock import RoborockStateCode
 from roborock.exceptions import RoborockException
 
@@ -84,6 +86,8 @@ class Robot:
         self.timeline: dict[str, Any] = {}
         # The begin a record reports, if not the requested id.
         self.begins: dict[int, int] = {}
+        # The duration a record reports, if not 540.
+        self.durations: dict[int, int] = {}
         # The complete flag of a record, if not 1.
         self.flags: dict[int, int | None] = {}
 
@@ -103,7 +107,7 @@ class Robot:
             {
                 "begin": begin,
                 "end": begin + 600,
-                "duration": 540,
+                "duration": self.durations.get(params[0], 540),
                 "area": 12_340_000,
                 "cleaned_area": 20_000_000,
                 "clean_times": 2,
@@ -426,6 +430,81 @@ async def test_a_record_is_served_during_the_tail_once_the_task_ended(
     assert vacuum.robot.records == [BASE + 1]
     assert (await vacuum.send("record", record_id=BASE))["success"]
     assert vacuum.robot.records == [BASE + 1, BASE]
+
+
+async def test_a_second_read_updates_what_is_served_without_a_new_event(
+    hass: HomeAssistant,
+    vacuum: Vacuum,
+    clock: SimpleNamespace,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    features = vacuum.manager.coordinator.properties_api.device_features
+    features.is_clean_time_line_supported = True
+    first, second = ids(2)
+    vacuum.list(first)
+    await vacuum.poll()  # the first fill
+    await vacuum.poll(**ACTIVE)
+    vacuum.robot.timeline = page(0, 1)
+    vacuum.robot.timeline["events"].append(event(BASE + 1, 12))
+    vacuum.list(first, second)
+    vacuum.robot.durations[second] = 100
+    changes = async_capture_events(hass, EVENT_STATE_CHANGED)
+    await vacuum.poll(**DOCKING)  # read early; the event fires
+    target = entity_id(hass, "event", DUID, "clean_finished")
+    fired = hass.states.get(target)
+    assert fired.attributes["duration_s"] == 100
+
+    vacuum.robot.durations[second] = 160
+    clock.now += 200
+    await vacuum.poll(**IDLE)
+    assert vacuum.robot.records == [first, second, second]
+    state = hass.states.get(target)
+    assert state.state == fired.state  # no new event
+    assert dict(state.attributes) == dict(fired.attributes) | {"duration_s": 160}
+    values = {
+        change.data["new_state"].state
+        for change in changes
+        if change.data["entity_id"] == target
+    }
+    assert values == {fired.state}
+    assert (await vacuum.history())["records"][0]["duration_s"] == 160
+    answer = await vacuum.send("record", record_id=second)
+    assert answer["result"]["duration_s"] == 160
+    assert (
+        f"Clean finished of ...1234: record {second} read again; "
+        "attributes updated, no event"
+    ) in caplog.text
+
+    # A reload restores the event; its attributes follow the history.
+    entry = vacuum.manager.entry
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(target).attributes["duration_s"] == 160
+
+
+async def test_a_second_read_of_another_record_leaves_the_event_alone(
+    hass: HomeAssistant,
+    vacuum: Vacuum,
+    clock: SimpleNamespace,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    features = vacuum.manager.coordinator.properties_api.device_features
+    features.is_clean_time_line_supported = True
+    await vacuum.poll(**ACTIVE)
+    vacuum.robot.timeline = page(0, 1)
+    vacuum.robot.timeline["events"].append(event(BASE + 1, 12))
+    vacuum.list(BASE)
+    vacuum.robot.durations[BASE] = 100
+    await vacuum.poll(**DOCKING)  # read while the dock works
+    assert vacuum.robot.records == [BASE]
+    # The first list a history sees is old news: no event.
+    target = entity_id(hass, "event", DUID, "clean_finished")
+    vacuum.robot.durations[BASE] = 160
+    clock.now += 1000
+    await vacuum.poll(**IDLE)
+    assert vacuum.robot.records == [BASE, BASE]
+    assert "record_id" not in hass.states.get(target).attributes
+    assert "attributes updated" not in caplog.text
 
 
 async def test_no_request_after_a_failed_core_update(
