@@ -88,7 +88,8 @@ def read(path: Path) -> str:
 
 def current_version(manifest_text: str) -> str:
     try:
-        version = json.loads(manifest_text)["version"]
+        # parse_version rejects anything that is not a string.
+        version: str = json.loads(manifest_text)["version"]
         parse_version(version)
     except (ValueError, KeyError, TypeError, BumpError) as error:
         raise BumpError("manifest.json has no readable X.Y.Z version") from error

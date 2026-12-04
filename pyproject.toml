@@ -28,6 +28,15 @@ select = [
   "SIM905",
 ]
 
+[tool.mypy]
+# Run as `mypy` in the repository root; tests are not checked yet.
+strict = true
+python_version = "3.14"
+files = ["custom_components", "scripts"]
+# The scripts import each other by their file name, as when run directly.
+mypy_path = "scripts"
+explicit_package_bases = true
+
 [tool.coverage.run]
 branch = true
 source = ["custom_components/roborock_dashboard", "scripts"]

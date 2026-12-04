@@ -11,6 +11,7 @@ chart below it.
 
 import math
 from pathlib import Path
+from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -44,7 +45,9 @@ def font(size: float) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     return ImageFont.load_default(size=round(size))
 
 
-def circle(draw: ImageDraw.ImageDraw, cx: float, cy: float, r: float, **kw) -> None:
+def circle(
+    draw: ImageDraw.ImageDraw, cx: float, cy: float, r: float, **kw: Any
+) -> None:
     draw.ellipse((cx - r, cy - r, cx + r, cy + r), **kw)
 
 
@@ -118,7 +121,7 @@ def draw_icon_big(big: int) -> Image.Image:
 
 
 def draw_icon(size: int) -> Image.Image:
-    return draw_icon_big(size * SCALE).resize((size, size), Image.LANCZOS)
+    return draw_icon_big(size * SCALE).resize((size, size), Image.Resampling.LANCZOS)
 
 
 def text_width_units() -> float:
@@ -144,7 +147,9 @@ def draw_logo(scale: int, colour: tuple[int, int, int, int]) -> Image.Image:
         fill=colour,
         anchor="lm",
     )
-    return image.resize((width_units * scale, LOGO_HEIGHT * scale), Image.LANCZOS)
+    return image.resize(
+        (width_units * scale, LOGO_HEIGHT * scale), Image.Resampling.LANCZOS
+    )
 
 
 def main() -> None:

@@ -11,6 +11,7 @@ echoes payloads.
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import UTC, datetime
 from enum import IntEnum
+from typing import Any
 
 from roborock import RoborockCleanType, RoborockFinishReason, RoborockStartType
 
@@ -101,7 +102,8 @@ class CleanRecordDetail:
 
     @classmethod
     def _read(cls, data: dict[str, object]) -> "CleanRecordDetail":
-        values: dict[str, object] = {}
+        # One type per field of the dataclass, which a dict cannot express.
+        values: dict[str, Any] = {}
         for field in fields(cls):
             if field.name == "begin":
                 values[field.name] = _timestamp(data.get(field.name))

@@ -1,6 +1,7 @@
 """Convert raw timeline responses into models. Never logs or echoes payloads."""
 
 import json
+from typing import TypeGuard
 
 from .enums import CleanTimelineEventType
 from .models import CleanTimelineEvent, TimelinePage
@@ -13,7 +14,7 @@ class CleanTimelineParseError(Exception):
     """
 
 
-def _is_int(value: object) -> bool:
+def _is_int(value: object) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool)
 
 

@@ -5,6 +5,8 @@
 # roborock manifest requires, because the integration runs on core's library.
 # When bumping the plugin, update python-roborock to match.
 pytest-homeassistant==2026.12.0
+mypy==2.4.1
+pre-commit==4.7.0
 pytest-cov==7.1.0
 python-roborock==7.26.1
 ruff==0.17.6

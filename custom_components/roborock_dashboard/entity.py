@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import logging
 from abc import abstractmethod
-from collections.abc import Callable, Mapping
-from typing import Any
+from collections.abc import Callable
 
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
@@ -15,8 +14,9 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import DashboardConfigEntry
 from .const import DOMAIN, ROBOROCK_DOMAIN, SIGNAL_MANAGER_ADDED
-from .manager import LiveClean, VacuumManager, short_id
+from .manager import LiveClean, VacuumManager
 from .parsing import CleanTimelineEvent
+from .util import short_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -64,7 +64,7 @@ class LiveDashboardEntity(DashboardEntity):
 
 
 @callback
-def _is_creation(event_data: Mapping[str, Any]) -> bool:
+def _is_creation(event_data: dr.EventDeviceRegistryUpdatedData) -> bool:
     return event_data["action"] == "create"
 
 
@@ -105,7 +105,9 @@ def async_add_manager_entities(
     @callback
     def wait_for_device(manager: VacuumManager) -> None:
         @callback
-        def device_registry_updated(event: Event) -> None:
+        def device_registry_updated(
+            event: Event[dr.EventDeviceRegistryUpdatedData],
+        ) -> None:
             if add(manager):
                 waiting.pop(manager.duid)()
 
