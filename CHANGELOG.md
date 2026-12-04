@@ -9,6 +9,8 @@ changes bump the minor version.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-04
+
 ### Changed
 
 - A finished clean is recorded once, when the vacuum reports its end. The
