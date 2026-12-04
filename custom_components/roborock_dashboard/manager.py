@@ -54,6 +54,11 @@ _DOCK_ACTIVITY_STATES = frozenset(
     }
 )
 
+# Timeline events that mean cleaning went on after the end of a task.
+_CLEANING_AGAIN = frozenset(
+    {CleanTimelineEventType.clean_start, CleanTimelineEventType.clean_resume}
+)
+
 type LiveListener = Callable[[LiveClean, tuple[CleanTimelineEvent, ...]], None]
 
 
@@ -107,6 +112,26 @@ def _room_id(timeline: CleanTimeline) -> int | None:
     return room
 
 
+def _no_task_end(timeline: CleanTimeline, before: tuple[int | None, int]) -> str | None:
+    """Why a timeline does not show that the clean just ended is finished.
+
+    ``before`` names the timeline and the number of its events known when that
+    clean started; the robot may still answer with them, so they say nothing
+    about it. ``None`` if a newer task end is there, with no cleaning after it.
+    """
+    begin, count = before
+    known = count if timeline.begin == begin else 0
+    resumed = False
+    for index in range(len(timeline.events) - 1, -1, -1):
+        event_type = timeline.events[index].event_type
+        if event_type is CleanTimelineEventType.task_end:
+            if index < known:
+                return "task end from before this clean"
+            return "cleaning resumed after the task end" if resumed else None
+        resumed = resumed or event_type in _CLEANING_AGAIN
+    return "no task end"
+
+
 @dataclass
 class LiveClean:
     """What is known about the clean in progress (or the last one)."""
@@ -151,6 +176,16 @@ class VacuumManager:
         # While the dock may still add events after a clean: when the tail ends
         # at the latest, and when it ends unless dock activity is seen again.
         self._tail: tuple[float, float] | None = None
+        # Whether a timeline read made in this tail showed that the task ended,
+        # and what was last logged about it.
+        self._task_ended = False
+        self._logged_gate: str | None = None
+        # ``_handled`` as it was when the current clean started.
+        self._before_clean: tuple[int | None, int] = (None, 0)
+        # Whether the timeline request in flight delivered a timeline.
+        self._delivered = False
+        # Whether the history sent its request since the last core update.
+        self._record_sent = False
         # The clean whose events were handled and how many of them. Kept when
         # ``live.timeline`` is cleared, as the robot may answer with it again.
         self._handled: tuple[int | None, int] = (None, 0)
@@ -247,6 +282,7 @@ class VacuumManager:
         """Track the status after a core update (runs on the event loop)."""
         if self._stopped:
             return
+        self._record_sent = False
         try:
             fields = self._status_fields()
             was_active, active = self._was_active, fields["active"]
@@ -258,6 +294,8 @@ class VacuumManager:
                 self._cancel_history("new clean")
                 self._final_pending = False
                 self._tail = None
+                self._reset_gate()
+                self._before_clean = self._handled
                 self.live = replace(
                     self.live,
                     timeline=CleanTimeline(None, []),
@@ -267,6 +305,7 @@ class VacuumManager:
                 self._baseline_pending = False
             elif was_active and not active:
                 self._final_pending = True
+                self._reset_gate()
                 now = time.monotonic()
                 self._tail = (
                     now + LIVE_TAIL_MAX_SECONDS,
@@ -299,6 +338,20 @@ class VacuumManager:
             self._final_pending = True
         elif busy:
             self._tail = (latest_end, now + LIVE_TAIL_QUIET_SECONDS)
+
+    def _reset_gate(self) -> None:
+        """Forget what the timeline said about the end of the previous clean."""
+        self._task_ended = False
+        self._logged_gate = None
+
+    def _check_task_end(self, timeline: CleanTimeline) -> None:
+        """Open or close the history gate after a timeline read made in the tail."""
+        reason = _no_task_end(timeline, self._before_clean)
+        self._task_ended = reason is None
+        note = "opened by task end" if reason is None else f"still closed: {reason}"
+        if note != self._logged_gate:
+            self._logged_gate = note
+            _LOGGER.debug("History gate of %s %s", short_id(self.duid), note)
 
     async def async_refresh_live(self, force: bool = False) -> None:
         """Refresh the live timeline now, if the throttle and state allow it.
@@ -336,6 +389,7 @@ class VacuumManager:
         self._final_pending = False
         # One request per vacuum at a time, and the timeline goes first.
         self._cancel_history("timeline read")
+        self._delivered = False
         task = self.entry.async_create_background_task(
             self.hass, self._refresh(), f"{DOMAIN} live timeline {short_id(self.duid)}"
         )
@@ -354,24 +408,34 @@ class VacuumManager:
             task.cancel()
 
     def _refresh_done(self, task: asyncio.Task[None]) -> None:
-        if self._task is task:
+        # Not current once abandoned, even if the request had already finished.
+        current = self._task is task
+        if current:
             self._task = None
+        delivered = current and self._delivered
         if self._final_pending and not self._stopped:
             # The clean or its tail ended while this request was running: take
             # the closing events now instead of waiting for another update.
             self._schedule()
+        if delivered:
+            # The robot just answered: a record that may be read now need not
+            # wait for the next update. (A read that finishes at once has no
+            # such callback; the update that started it asks afterwards.)
+            self._schedule_history()
 
     def _record_blocker(self) -> str | None:
         """Why no record may be requested from the robot now, if anything.
 
-        Not during a clean or the tail after it, not while another request is in
-        flight, and not when core's last update failed.
+        Not during a clean, nor in the tail after it until the timeline reported
+        the end of the task, not while another request is in flight, and not when
+        core's last update failed.
         """
         if self._stopped:
             return "stopping"
-        if self.live.active:
+        # ``_was_active``: a read may see the end before an update handled it.
+        if self.live.active or self._was_active:
             return "clean active"
-        if self._tail is not None:
+        if self._tail is not None and not self._task_ended:
             return "dock tail"
         if self._task is not None:
             return "timeline request in flight"
@@ -385,11 +449,15 @@ class VacuumManager:
     def _schedule_history(self) -> None:
         """Let the history send one request, if one is due and the robot is free.
 
-        Only core updates call this.
+        Called on core updates and after a timeline read, at most one request per
+        update.
         """
         if (reason := self._record_blocker()) is not None:
             self.history.async_note_wait(reason)
+        elif self._record_sent:
+            self.history.async_note_wait("one record request per core update")
         elif self.history.async_next_due() is not None:
+            self._record_sent = True
             self._start_history(self.history.async_fetch_next())
 
     async def async_get_record(self, record_id: int) -> CleanRecordDetail | None:
@@ -443,6 +511,8 @@ class VacuumManager:
     async def _refresh(self) -> None:
         """Fetch the live timeline and publish it; failures keep the old state."""
         previous = self.live.timeline
+        # Only a read made after the end of a clean can tell that it finished.
+        in_tail = self._tail is not None
         # A timeline without a begin is empty: ask from scratch.
         current = previous if previous.begin is not None else None
         try:
@@ -454,6 +524,9 @@ class VacuumManager:
                 type(err).__name__,
             )
             return
+        self._delivered = True
+        if in_tail:
+            self._check_task_end(timeline)
         fired = self._take_new_events(timeline)
         self.live = replace(
             self.live,

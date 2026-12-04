@@ -1043,9 +1043,7 @@ async def test_record_requests_wait_for_the_timeline_request(
     assert robot.records == []
     robot.timeline_gate.set()
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert robot.records == []  # not chained: the next update asks
-    await poll(hass, core)
-    assert robot.records == [BASE + 2]
+    assert robot.records == [BASE + 2]  # right after the read, no update needed
     await manager.async_stop()
 
 
@@ -1355,11 +1353,11 @@ async def test_the_reasons_for_waiting_are_logged_when_they_change(
         core.poll(**IDLE)
     await asyncio.sleep(0)
     assert waits() == [": 2 records pending, fetch waits: timeline request in flight"]
-    robot.timeline_gate.set()
-    await hass.async_block_till_done(wait_background_tasks=True)
-
-    caplog.clear()
     robot.record_gate = asyncio.Event()
+    caplog.clear()
+    robot.timeline_gate.set()  # the record is asked right after the read
+    await cancelled()
+    assert robot.records == [BASE + 2]
     for _ in range(4):
         core.poll()
     await asyncio.sleep(0)
