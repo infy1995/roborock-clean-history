@@ -15,7 +15,7 @@ Paths are relative to `custom_components/roborock_dashboard/`.
 | `__init__.py` | Setup and unload. Registers the card and the websocket commands once, attaches a manager to every V1 coordinator of every core Roborock entry (existing and announced later), retries while no core entry is loaded, reloads when a core entry unloads or the options change, and deletes the histories when the integration is removed. |
 | `manager.py` | `VacuumManager`, one per vacuum: follows core's coordinator, detects the start and end of a clean and the dock tail after it, schedules timeline and record requests, including those a user asks for, and holds the `LiveClean` state its listeners receive. |
 | `source.py` | `CleanDataSource`, the protocol for where clean data comes from, and `RawCommandSource`, which implements it with core's properties and command channel. |
-| `history.py` | `CleanHistory`, the stored records of finished cleans of one vacuum: loading, saving, pruning, retries and notifying listeners. `HistoryEntry` gives the summary and the result (completed or interrupted) of a record, which the "Clean finished" event and the websocket share. |
+| `history.py` | `CleanHistory`, the stored records of finished cleans of one vacuum: loading, saving, pruning, retries, second reads of early records and notifying listeners. `HistoryEntry` gives the summary and the result (completed or interrupted) of a record, which the "Clean finished" event and the websocket share. |
 | `entity.py` | `DashboardEntity`, the base of the entities, linked to the vacuum device core registered, and `LiveDashboardEntity` for those following the live clean; adds the entities of each manager once that device exists. |
 | `event.py` | The event entities: "Clean timeline", one event per new timeline step, and "Clean finished", one per clean newly added to the history. |
 | `sensor.py` | The "Last clean event" and "Live timeline events" sensors. |
@@ -64,6 +64,12 @@ the robot has shown no dock activity for `LIVE_TAIL_QUIET_SECONDS`, at most
 when the tail ends skip the throttle. The manager has no timers of its own, so
 the tail also ends on a coordinator update.
 
+A read started in the tail also decides the history gate: it opens if the
+timeline holds a `task_end` that was not among the events known when the clean
+started (the robot may still answer with the previous timeline) and is not
+followed by `clean_start` or `clean_resume`. A new clean or end closes it
+again. A read made during the clean never opens it.
+
 The source returns parsed models. The manager keeps them in `LiveClean`, works
 out which events are new and calls its listeners with the state and those
 events. The listeners are the entities and the subscriptions of the
@@ -77,10 +83,19 @@ which returns nothing.
 ### Clean history
 
 Each manager owns a `CleanHistory`. It has no triggers of its own: from the
-same coordinator listener the manager calls `async_fetch_next` while a record is
-due, no clean is active, the tail is over, no other request of that vacuum is in
-flight and core's last update succeeded, so at most one record is requested per
-update. A new clean or a timeline read cancels a record request in flight.
+same coordinator listener, and right after a timeline read that delivered, the
+manager calls `async_fetch_next` while a record is due, no clean is active, the
+tail is over or the history gate is open, no other request of that vacuum is in
+flight and core's last update succeeded. At most one record is requested per
+core update. A new clean or a timeline read cancels a record request in flight.
+
+A request made while the tail still lasts is `early` (`async_fetch_next` and
+`async_ensure` take the flag from the manager). A failed early request counts no
+attempt; its id is not asked early again. The history notes an early record that
+is news (not silent) and, once a request is not early and no record is missing,
+reads it again. `_replace` then updates the cache and calls no listener: the
+websocket commands read the cache, and the "Clean finished" entity keeps what it
+fired with.
 
 The ids of past cleans come from `record_ids()`, which reads core's clean
 summary and sends nothing. `add_listener` reports added records, with `silent`
@@ -98,11 +113,12 @@ last event.
 The websocket command `roborock_dashboard/history` only reads the cache.
 `roborock_dashboard/record` goes through the manager (`async_get_record`): a
 cached record is answered at once; otherwise the manager checks the conditions
-of the fill (`_record_blocker`) and calls the history's `async_ensure`, which
-adds that the history is ready and idle and that the id is listed and not
-waiting for a retry. Such a request takes the same slot as one of the fill, so
-it is cancelled by the same events. It is the one request a core update does not
-trigger. Nothing is queued: a refused caller asks again.
+of the fill (`_record_blocker`, without the limit per update) and calls the
+history's `async_ensure`, which adds that the history is ready and idle and that
+the id is listed and not waiting for a retry or for the end of the dock work.
+Such a request takes the same slot as one of the fill, so it is cancelled by the
+same events. It is the one request that core's updates do not trigger. Nothing is
+queued: a refused caller asks again.
 
 ## History storage
 
@@ -113,8 +129,9 @@ trigger. Nothing is queued: a refused caller asks again.
 - The key holds a hash of the device id (`history_store_key`), because Home
   Assistant names stores in its messages.
 - It holds the records, keyed by the requested id (not by the record's `begin`),
-  and the ids that are never announced as new. The newest records are kept, as
-  many as the retention option says.
+  the ids that are never announced as new, and the ids to be read again
+  (`reread`; optional, as older files lack it, so the version did not change).
+  The newest records are kept, as many as the retention option says.
 - The version is `STORAGE_VERSION`. A store of another version, or one that
   cannot be read, is left untouched and nothing is saved in that run; content
   that is not a history is replaced.

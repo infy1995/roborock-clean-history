@@ -27,15 +27,28 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `Live timeline of ...ABCD: 12 events, 3 new` | A successful read of the live timeline. |
 | `Live timeline refresh of ...ABCD failed: <error type>` | A request failed; the old state is kept. |
 | `Status update of ...ABCD ignored: <error type>` | A status update from core could not be processed. |
+| `Record fetch of ...ABCD after the timeline read skipped: <error type>` | Asking for a record right after a timeline read failed; the next update asks again. |
 | `Live timeline paging stopped at 20 pages` | A very long timeline was cut off in one read. |
+| `History gate of ...ABCD opened by task end` | A read after a clean showed the end of the task: records may be asked without waiting for the dock to finish. |
+| `History gate of ...ABCD still closed: <reason>` | A read after a clean did not show that: `no task end`, `task end from before this clean` (it was already there when the clean started) or `cleaning resumed after the task end`. Records wait for a later read or for the end of the `dock tail`. Logged when the reason changes. |
 | `History of ...ABCD loaded: 20 records (store <file name>)` | The [clean history](entities.md#clean-history) was read at startup. |
 | `History of ...ABCD: new history, 20 listed records form the silent backlog` | A history was created; these cleans are not new. |
 | `History of ...ABCD: 3 records missing` | How many records the history still lacks; logged when the number changes. |
 | `History of ...ABCD: 3 listed records are older than the newest 10 kept and not fetched` | The robot lists more cleans than the history keeps (or its clock was set back); logged when the number changes. |
 | `History of ...ABCD: fetching record <id>` | A record is requested. The id is the time the clean began. |
+| `History of ...ABCD: record <id> read while the dock works; it will be read again afterwards` | A new record was read early, after the timeline reported the end of the task. |
+| `History of ...ABCD: 1 records to be read again after the dock work` | Such records were still waiting when the history was loaded. |
+| `History of ...ABCD: 1 records to read again, wait: <reason>` | The second read is held back, for the reasons listed for `fetch waits` below. Not logged while the dock works. |
+| `History of ...ABCD: reading record <id> again after the dock work` | The second read is requested. |
+| `History of ...ABCD: record <id> read again, updated` (or `unchanged`) | The stored record was replaced; nothing is announced as new. |
+| `History of ...ABCD: the cached record <id> is kept` | The second read failed; the lines about failed records below say when it is retried. |
+| `History of ...ABCD: record <id> will not be read again: <reason>` | `pruned` or `not listed by the robot`. |
+| `History of ...ABCD: list of records to be read again unusable; dropped` | That part of the stored file could not be used; the records are kept. |
+| `Clean finished of ...ABCD: record <id> read again; attributes updated, no event` | The second read changed the record of the last event. |
 | `History of ...ABCD: record <id> fetched (silent), 20 cached` | The record was added; `new` instead of `silent` marks a new clean. |
-| `History of ...ABCD: 3 records pending, fetch waits: <reason>` | No request for now: `clean active`, `dock tail`, `timeline request in flight`, `record request in flight`, `last core update failed` or `waiting for retry`. Logged when the reason changes. |
+| `History of ...ABCD: 3 records pending, fetch waits: <reason>` | No request for now: `clean active`, `dock tail`, `timeline request in flight`, `record request in flight`, `last core update failed`, `one record request per core update` or `waiting for retry`. Logged when the reason changes. |
 | `History of ...ABCD: record <id> failed (attempt 1 of 4): <error type>` | A record request failed. |
+| `History of ...ABCD: record <id> failed while the dock works (<error type>); it is asked again after the dock work and no attempt is counted` | An early request failed. |
 | `History of ...ABCD: record <id> will be asked again in 30 minutes at the earliest` | The failed record is retried later. |
 | `History of ...ABCD: giving up on record <id> after 4 attempts until Home Assistant restarts` | The record is not requested again in this run. |
 | `Abandoning the record request of ...ABCD: <reason>`, `History of ...ABCD: record <id> request abandoned` | A request was dropped (`new clean`, `timeline read` or `stop`); it does not count as a failure. |
@@ -43,7 +56,7 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `Record <id> of ...ABCD served from the history`, `Record <id> of ...ABCD asked on demand` | A [websocket](websocket.md#roborock_dashboardrecord) request for a record was answered from the history, or is read from the robot. |
 | `Record <id> of ...ABCD not listed by the robot` | A record asked for is neither stored nor in the robot's list. |
 | `Record <id> of ...ABCD not requested: <reason>` | A record asked for was not requested now: `clean active`, `dock tail`, `timeline request in flight`, `record request in flight`, `last core update failed` or `stopping`. |
-| `History of ...ABCD: record <id> not requested: <reason>` | The history refused a record asked for on demand: `history not ready`, `record request in flight`, `not listed by the robot`, `given up` or `waiting for retry`. |
+| `History of ...ABCD: record <id> not requested: <reason>` | The history refused a record asked for on demand: `history not ready`, `record request in flight`, `not listed by the robot`, `given up`, `waiting for retry` or `waiting for the end of the dock work`. |
 | `History of ...ABCD: record <id> is older than the retention; not kept` | An old record asked for on demand is not stored. |
 | `History of ...ABCD: first fill finished, 20 cached` | No record of the silent backlog is left to fetch. |
 | `History of ...ABCD: 2 records beyond the retention of 30 pruned` | The oldest records were dropped from the history. |
@@ -72,7 +85,8 @@ and that the vacuum uses the Roborock V1 protocol. The entities are on the
 vacuum's device page; "Live timeline events" is listed under diagnostics.
 
 **No "Clean finished" event after a clean.** It comes only once the record was
-read, a few minutes after the clean. Look for the `History of` and
+read: shortly after the clean if the live timeline reports the end of the task,
+otherwise a few minutes after it. Look for the `History gate`, `History of` and
 `Clean finished of` lines: `fetch waits` names what holds the request back, and
 `silent` marks a clean that is not news.
 

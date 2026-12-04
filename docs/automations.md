@@ -46,8 +46,9 @@ automation:
   moments when it is added or removed.
 - To react only to one outcome, also require
   `trigger.to_state.attributes.event_type == 'interrupted'` (or `completed`).
-- The event comes a few minutes after the clean. Cleans caught up on after a
-  downtime arrive one by one, oldest first; see
+- The event comes shortly after the clean on robots whose live timeline reports
+  the end of the task, otherwise a few minutes after it. Cleans caught up on
+  after a downtime arrive one by one, oldest first; see
   [Clean finished](entities.md#clean-finished-event-entity).
 
 ## Dashboard card for the last finished clean

@@ -123,14 +123,17 @@ robot's record, as it reported them (integers, or null):
 | `avoid_count`, `wash_count`, `wash_time`, `clean_mop`, `dust_collection_status`, `map_flag`, `manual_replenish`, `dirty_replenish`, `is_replenish`, `has_omission`, `task_id`, `extra_time`, `sub_source` | Further values of the record, passed on without interpretation. |
 
 A stored record is answered from the history, without a request to the robot,
-whatever the robot is doing. Otherwise the record is read from the robot with
+whatever the robot is doing. The record of a new clean read while the dock was
+still working is [read once more](entities.md#clean-history) later, so its
+values can change. Otherwise the record is read from the robot with
 one request, if the robot's list of past cleans holds the id. It is then stored,
 unless it is older than the cleans the history keeps.
 
 The command answers `unavailable` without a request while:
 
 - a clean is running, or reading after the last clean has not ended (see
-  [When the timeline is read](entities.md#when-the-timeline-is-read));
+  [When the timeline is read](entities.md#when-the-timeline-is-read)) and the
+  live timeline has not yet reported the end of the task;
 - another request to this vacuum is in flight: a timeline read, or a record,
   whether asked by the history or by a client;
 - the last update of the core Roborock integration failed;
@@ -139,7 +142,8 @@ The command answers `unavailable` without a request while:
 - the integration is starting or stopping.
 
 It answers `unavailable` too when the request fails, which counts as one of
-those attempts, or is abandoned because a clean starts, the timeline is read or
+those attempts (except while the dock still works: such a record then stays
+`unavailable` until that work is over), or is abandoned because a clean starts, the timeline is read or
 the integration stops. Requests are not queued, so ask again later.
 
 ## Errors

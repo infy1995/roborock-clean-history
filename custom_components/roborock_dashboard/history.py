@@ -132,6 +132,9 @@ class CleanHistory:
     are announced as silent. The others are news: they are fetched first, oldest
     first, so they are announced in the order the cleans happened. The silent
     ones follow, newest first.
+
+    A new record read while the dock was still working ("early") is read once
+    more after that work, when no record is missing.
     """
 
     def __init__(
@@ -146,6 +149,10 @@ class CleanHistory:
         # Ids that are never announced. None until a history exists: the ids the
         # robot lists first become the silent backlog.
         self._known: set[int] | None = None
+        # Cached records that were read early and are to be read again.
+        self._reread: set[int] = set()
+        # Records whose early request failed: not asked early again.
+        self._early_failed: set[int] = set()
         self._failures = hass.data.setdefault(FAILURES, {}).setdefault(
             self._store.key, {}
         )
@@ -200,6 +207,12 @@ class CleanHistory:
             len(self._records),
             self._store.key,
         )
+        if self._reread:
+            _LOGGER.debug(
+                "History of %s: %d records to be read again after the dock work",
+                short_id(self.duid),
+                len(self._reread),
+            )
         if self._prune():
             self._save()
         self.async_observe()
@@ -238,6 +251,17 @@ class CleanHistory:
             )
         self._records = records
         self._known = known
+        self._reread = self._restore_reread(data.get("reread", []))
+
+    def _restore_reread(self, stored: Any) -> set[int]:
+        """Return the stored ids to be read again; older stores have none."""
+        if not isinstance(stored, list):
+            _LOGGER.debug(
+                "History of %s: list of records to be read again unusable; dropped",
+                short_id(self.duid),
+            )
+            return set()
+        return {item for item in stored if type(item) is int and item in self._records}
 
     def entries(self) -> list[HistoryEntry]:
         """Return the cached records with their ids, newest first."""
@@ -305,52 +329,66 @@ class CleanHistory:
                 len(self._known),
             )
             self._save()
+        self._drop_unlisted()
         self._report()
 
     @callback
-    def async_note_wait(self, reason: str) -> None:
-        """Log why pending records are not requested now, when the reason changes."""
-        count = len(self._pending())
-        waiting = reason if count else None
-        if waiting == self._logged_wait:
+    def async_note_wait(self, reason: str, early: bool = False) -> None:
+        """Log why pending records are not requested now, when the reason changes.
+
+        ``early``: the dock still works, so records that wait for its end anyway
+        (to be read again, or failed early) are left out.
+        """
+        count = len(self._due_pending(early))
+        again = 0 if early else len(self._rereads())
+        waiting = None
+        if count:
+            waiting = f"{count} records pending, fetch waits"
+        elif again:
+            waiting = f"{again} records to read again, wait"
+        # The reason and the kind of line make it news, not the number.
+        key = None if waiting is None else f"{bool(count)} {reason}"
+        if key == self._logged_wait:
             return
-        self._logged_wait = waiting
+        self._logged_wait = key
         if waiting is not None:
-            _LOGGER.debug(
-                "History of %s: %d records pending, fetch waits: %s",
-                short_id(self.duid),
-                count,
-                waiting,
-            )
+            _LOGGER.debug("History of %s: %s: %s", short_id(self.duid), waiting, reason)
 
     @callback
-    def async_next_due(self) -> int | None:
+    def async_next_due(self, early: bool = False) -> int | None:
         """Return the id to request now, if any.
 
-        Logs when the only pending records are failed ones that are not due yet.
+        Missing records go first. Records to be read again are due only if not
+        ``early``, that is once the dock work is over. Logs when the only records
+        left are failed ones that are not due yet.
         """
-        record_id = self._next_missing()
+        record_id = self._next_missing(early)
+        if record_id is None and not early:
+            record_id = next((i for i in self._rereads() if not self._blocked(i)), None)
         if record_id is None:
-            self.async_note_wait("waiting for retry")
+            self.async_note_wait("waiting for retry", early)
         return record_id
 
-    async def async_fetch_next(self) -> CleanRecordDetail | None:
+    async def async_fetch_next(self, early: bool = False) -> CleanRecordDetail | None:
         """Fetch the next due record, with at most one request.
 
-        Does nothing while another request of this history is in flight.
+        ``early``: the dock still works, so a record fetched now is read again
+        later. Does nothing while another request of this history is in flight.
         """
         if not self._ready:
             return None
         if self._lock.locked():
-            self.async_note_wait("record request in flight")
+            self.async_note_wait("record request in flight", early)
             return None
         async with self._lock:
             self.async_observe()
-            if (record_id := self.async_next_due()) is None:
+            if (record_id := self.async_next_due(early)) is None:
                 return None
-            return await self._fetch(record_id)
+            return await self._fetch(record_id, early)
 
-    async def async_ensure(self, record_id: int) -> CleanRecordDetail | None:
+    async def async_ensure(
+        self, record_id: int, early: bool = False
+    ) -> CleanRecordDetail | None:
         """Return a record from the cache, else fetch it with one request.
 
         None if no request may be sent (the history is not ready, another request
@@ -368,12 +406,14 @@ class CleanHistory:
             refusal = "not listed by the robot"
         elif self._given_up(record_id):
             refusal = "given up"
+        elif early and record_id in self._early_failed:
+            refusal = "waiting for the end of the dock work"
         elif self._blocked(record_id):
             refusal = "waiting for retry"
         else:
             async with self._lock:
                 self.async_observe()
-                return await self._fetch(record_id)
+                return await self._fetch(record_id, early)
         _LOGGER.debug(
             "History of %s: record %s not requested: %s",
             short_id(self.duid),
@@ -442,8 +482,45 @@ class CleanHistory:
         news = [i for i in reversed(missing) if i not in known]
         return news + [i for i in missing if i in known]
 
-    def _next_missing(self) -> int | None:
-        return next((i for i in self._pending() if not self._blocked(i)), None)
+    def _due_pending(self, early: bool) -> list[int]:
+        """Return the pending ids that may be asked at this stage."""
+        pending = self._pending()
+        if early:
+            return [i for i in pending if i not in self._early_failed]
+        return pending
+
+    def _next_missing(self, early: bool) -> int | None:
+        return next((i for i in self._due_pending(early) if not self._blocked(i)), None)
+
+    def _rereads(self) -> list[int]:
+        """Return the ids that can be read again, oldest first.
+
+        Like every request, one needs the robot to list the id now.
+        """
+        if not self._reread:
+            return []
+        listed = self._reread.intersection(self._listed())
+        return [i for i in sorted(listed) if not self._given_up(i)]
+
+    def _drop_unlisted(self) -> None:
+        """Forget second reads of records the robot no longer lists."""
+        # An empty list may only mean that core has not read it.
+        if not self._reread or not (listed := self._listed()):
+            return
+        if gone := self._reread.difference(listed):
+            for record_id in sorted(gone):
+                self._drop_reread(record_id, "not listed by the robot")
+            self._save()
+
+    def _drop_reread(self, record_id: int, reason: str) -> None:
+        if record_id in self._reread:
+            self._reread.remove(record_id)
+            _LOGGER.debug(
+                "History of %s: record %s will not be read again: %s",
+                short_id(self.duid),
+                record_id,
+                reason,
+            )
 
     def _report(self) -> None:
         """Log changes of the number of missing records and the end of a fill."""
@@ -487,11 +564,19 @@ class CleanHistory:
             or time.monotonic() - self._failures[record_id][1] < RECORD_RETRY_SECONDS
         )
 
-    async def _fetch(self, record_id: int) -> CleanRecordDetail | None:
+    async def _fetch(self, record_id: int, early: bool) -> CleanRecordDetail | None:
         """Send one record request; the caller holds the lock."""
         self._logged_wait = None
+        if not early:
+            self._early_failed.discard(record_id)
+        # A cached record is only ever asked for to read it again.
+        again = record_id in self._records
         _LOGGER.debug(
-            "History of %s: fetching record %s", short_id(self.duid), record_id
+            "History of %s: reading record %s again after the dock work"
+            if again
+            else "History of %s: fetching record %s",
+            short_id(self.duid),
+            record_id,
         )
         request = self.hass.async_create_background_task(
             self.source.record(record_id),
@@ -520,12 +605,24 @@ class CleanHistory:
             )
             return None
         if error is not None:
-            self._note_failure(record_id, error)
+            if early:
+                self._note_early_failure(record_id, error)
+            else:
+                self._note_failure(record_id, error)
+            if again:
+                _LOGGER.debug(
+                    "History of %s: the cached record %s is kept",
+                    short_id(self.duid),
+                    record_id,
+                )
             self._report()
             return None
         record = request.result()
         self._failures.pop(record_id, None)
-        self._add(record_id, record)
+        if again:
+            self._replace(record_id, record)
+        else:
+            self._add(record_id, record, early)
         self._report()
         return record
 
@@ -534,6 +631,20 @@ class CleanHistory:
             "History of %s: record %s request abandoned",
             short_id(self.duid),
             record_id,
+        )
+
+    def _note_early_failure(self, record_id: int, error: BaseException) -> None:
+        """Leave a record that failed while the dock works until it is done.
+
+        The robot may just not have it ready, so no attempt is counted.
+        """
+        self._early_failed.add(record_id)
+        _LOGGER.debug(
+            "History of %s: record %s failed while the dock works (%s); it is asked "
+            "again after the dock work and no attempt is counted",
+            short_id(self.duid),
+            record_id,
+            type(error).__name__,
         )
 
     def _note_failure(self, record_id: int, error: BaseException) -> None:
@@ -564,13 +675,22 @@ class CleanHistory:
                 RECORD_RETRY_SECONDS // 60,
             )
 
-    def _add(self, record_id: int, record: CleanRecordDetail) -> None:
+    def _add(self, record_id: int, record: CleanRecordDetail, early: bool) -> None:
         # Only listed ids are fetched, and observing the list set this.
         assert self._known is not None
         silent = record_id in self._known
         self._known.add(record_id)
         self._records[record_id] = record
         self._prune()
+        # Only a clean that is news can be the one the dock is working on.
+        if early and not silent and record_id in self._records:
+            self._reread.add(record_id)
+            _LOGGER.debug(
+                "History of %s: record %s read while the dock works; it will be "
+                "read again afterwards",
+                short_id(self.duid),
+                record_id,
+            )
         self._save()
         # An old record fetched on demand may not fit in the cache.
         if record_id not in self._records:
@@ -589,11 +709,28 @@ class CleanHistory:
         )
         self._notify((HistoryEntry(record_id, record),), silent)
 
+    def _replace(self, record_id: int, record: CleanRecordDetail) -> None:
+        """Take the second read of a cached record.
+
+        It is not news, so no listener is told: the cache just holds it.
+        """
+        changed = record != self._records[record_id]
+        self._records[record_id] = record
+        self._reread.discard(record_id)
+        self._save()
+        _LOGGER.debug(
+            "History of %s: record %s read again, %s",
+            short_id(self.duid),
+            record_id,
+            "updated" if changed else "unchanged",
+        )
+
     def _prune(self) -> bool:
         """Drop the oldest records beyond the retention."""
         excess = sorted(self._records, reverse=True)[self.retention :]
         for record_id in excess:
             del self._records[record_id]
+            self._drop_reread(record_id, "pruned")
         if excess:
             _LOGGER.debug(
                 "History of %s: %d records beyond the retention of %d pruned",
@@ -623,6 +760,8 @@ class CleanHistory:
             ],
             # The robot keeps far fewer ids than this, so none it lists is lost.
             "known": sorted(self._known or (), reverse=True)[:MAX_RETENTION],
+            # Optional: stores written by older versions lack it.
+            "reread": sorted(self._reread, reverse=True),
         }
 
     def _notify(self, new: tuple[HistoryEntry, ...], silent: bool) -> None:

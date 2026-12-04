@@ -7,7 +7,9 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import HomeAssistant
+from pytest_homeassistant.common import async_capture_events
 from roborock import RoborockStateCode
 from roborock.exceptions import RoborockException
 
@@ -18,7 +20,7 @@ from custom_components.roborock_dashboard.history import history_store_key
 from tests.entity_helpers import entity_id, manager_of
 from tests.live_helpers import ACTIVE, IDLE
 from tests.test_websocket import _setup
-from tests.timeline_helpers import BASE
+from tests.timeline_helpers import BASE, event, page
 
 PACKAGE = "custom_components.roborock_dashboard"
 DUID = "SECRETDUID1234"
@@ -81,8 +83,11 @@ class Robot:
         self.failing = False
         self.gate: asyncio.Event | None = None
         self.timeline_gate: asyncio.Event | None = None
+        self.timeline: dict[str, Any] = {}
         # The begin a record reports, if not the requested id.
         self.begins: dict[int, int] = {}
+        # The duration a record reports, if not 540.
+        self.durations: dict[int, int] = {}
         # The complete flag of a record, if not 1.
         self.flags: dict[int, int | None] = {}
 
@@ -90,7 +95,8 @@ class Robot:
         if command != "get_clean_record":
             if self.timeline_gate is not None:
                 await self.timeline_gate.wait()
-            return {}
+            # The robot answers with nothing once all events were sent.
+            return self.timeline if params["from"] == 0 else {}
         self.records.append(params[0])
         if self.gate is not None:
             await self.gate.wait()
@@ -101,7 +107,7 @@ class Robot:
             {
                 "begin": begin,
                 "end": begin + 600,
-                "duration": 540,
+                "duration": self.durations.get(params[0], 540),
                 "area": 12_340_000,
                 "cleaned_area": 20_000_000,
                 "clean_times": 2,
@@ -403,6 +409,79 @@ async def test_no_request_during_a_clean_or_the_dock_tail(
     assert vacuum.robot.records == []
 
 
+async def test_a_record_is_served_during_the_tail_once_the_task_ended(
+    vacuum: Vacuum, clock: SimpleNamespace, caplog: pytest.LogCaptureFixture
+) -> None:
+    features = vacuum.manager.coordinator.properties_api.device_features
+    features.is_clean_time_line_supported = True
+    await vacuum.poll(**ACTIVE)
+    await vacuum.poll(**DOCKING)
+    vacuum.list(BASE)
+    assert await vacuum.error(BASE) == "unavailable"
+    assert refusal(BASE, "dock tail") in caplog.text
+    assert vacuum.robot.records == []
+    # The next read reports the end of the task. The update that brings it also
+    # fills the history, so the client asks for another record afterwards.
+    vacuum.robot.timeline = page(0, 1)
+    vacuum.robot.timeline["events"].append(event(BASE + 1, 12))
+    vacuum.list(BASE, BASE + 1)
+    clock.now += 30
+    await vacuum.poll()
+    assert vacuum.robot.records == [BASE + 1]
+    assert (await vacuum.send("record", record_id=BASE))["success"]
+    assert vacuum.robot.records == [BASE + 1, BASE]
+
+
+async def test_a_second_read_updates_the_history_and_leaves_the_event_alone(
+    hass: HomeAssistant, vacuum: Vacuum, clock: SimpleNamespace
+) -> None:
+    features = vacuum.manager.coordinator.properties_api.device_features
+    features.is_clean_time_line_supported = True
+    first, second = ids(2)
+    vacuum.list(first)
+    await vacuum.poll()  # the first fill
+    await vacuum.poll(**ACTIVE)
+    vacuum.robot.timeline = page(0, 1)
+    vacuum.robot.timeline["events"].append(event(BASE + 1, 12))
+    vacuum.list(first, second)
+    vacuum.robot.durations[second] = 100
+    vacuum.robot.flags[second] = 0
+    await vacuum.poll(**DOCKING)  # read early; the event fires
+    target = entity_id(hass, "event", DUID, "clean_finished")
+    fired = hass.states.get(target)
+    assert fired.attributes["duration_s"] == 100
+    changes = async_capture_events(hass, EVENT_STATE_CHANGED)
+
+    vacuum.robot.durations[second] = 160
+    vacuum.robot.flags[second] = 1
+    clock.now += 200
+    await vacuum.poll(**IDLE)
+    assert vacuum.robot.records == [first, second, second]
+    assert [c for c in changes if c.data["entity_id"] == target] == []
+    assert hass.states.get(target) is fired
+    summary = (await vacuum.history())["records"][0]
+    assert (summary["duration_s"], summary["result"]) == (160, "completed")
+    answer = await vacuum.send("record", record_id=second)
+    assert answer["result"]["duration_s"] == 160
+
+
+async def test_an_old_record_asked_during_the_dock_work_is_not_read_again(
+    vacuum: Vacuum, clock: SimpleNamespace
+) -> None:
+    features = vacuum.manager.coordinator.properties_api.device_features
+    features.is_clean_time_line_supported = True
+    await vacuum.poll(**ACTIVE)
+    vacuum.robot.timeline = page(0, 1)
+    vacuum.robot.timeline["events"].append(event(BASE + 1, 12))
+    await vacuum.poll(**DOCKING)  # the task ended; nothing is listed yet
+    vacuum.list(BASE)  # the first list a history sees is old news
+    assert (await vacuum.send("record", record_id=BASE))["success"]
+    clock.now += 1000
+    await vacuum.poll(**IDLE)
+    await vacuum.poll()
+    assert vacuum.robot.records == [BASE]
+
+
 async def test_no_request_after_a_failed_core_update(
     vacuum: Vacuum, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -424,9 +503,11 @@ async def test_no_request_beside_a_timeline_read(
     await asyncio.sleep(0)
     assert await vacuum.error(BASE) == "unavailable"
     assert refusal(BASE, "timeline request in flight") in caplog.text
+    assert vacuum.robot.records == []
     vacuum.robot.timeline_gate.set()
     await refresh
-    assert vacuum.robot.records == []
+    await vacuum.hass.async_block_till_done(wait_background_tasks=True)
+    assert vacuum.robot.records == [BASE]  # the fill, right after the read
 
 
 async def test_one_request_in_flight_and_the_fill_waits_for_it(
