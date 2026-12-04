@@ -16,6 +16,8 @@ changes bump the minor version.
 - For contributors: more lint rules are checked.
 - For contributors: the code and the scripts are type-checked with mypy in
   strict mode.
+- For contributors: optional pre-commit hooks run the linters, the type check
+  and basic file checks.
 
 ## [0.4.1] - 2026-12-04
 

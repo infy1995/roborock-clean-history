@@ -1,0 +1,40 @@
+# Optional local checks; CI runs its own steps and does not depend on pre-commit.
+# The local hooks use the tools of the active environment, so their versions come
+# from requirements_test.txt. On Windows run scripts/wsl_precommit.sh.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        # Two trailing spaces are a line break in Markdown.
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+      - id: check-json
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: ruff check --fix --exit-non-zero-on-fix --force-exclude
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: ruff format --force-exclude
+        language: system
+        types_or: [python, pyi]
+      - id: mypy
+        name: mypy
+        # The files and settings are in pyproject.toml: it checks all of them.
+        entry: mypy
+        language: system
+        pass_filenames: false
+        files: ^((custom_components|scripts)/.*\.py|pyproject\.toml|requirements_test\.txt)$
+      - id: check-versions
+        name: version consistency
+        entry: python scripts/check_versions.py
+        language: system
+        pass_filenames: false
+        always_run: true

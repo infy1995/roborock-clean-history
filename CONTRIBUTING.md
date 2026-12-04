@@ -68,6 +68,17 @@ CI (`.github/workflows`) runs ruff, mypy, the Python tests and the card checks.
 The hassfest and HACS validation workflows run only on GitHub; they cannot be
 run locally.
 
+Optional [pre-commit](https://pre-commit.com/) hooks (`.pre-commit-config.yaml`)
+run ruff (with fixes), ruff format, mypy, `scripts/check_versions.py` and basic
+file checks. The ruff, mypy and version hooks use the tools of the active
+environment, so run `pre-commit install`, `git commit` and
+`pre-commit run --all-files` with it activated. CI does not use pre-commit; it
+runs its own steps and never fixes anything. On Windows run them on the whole
+checkout with `wsl -- bash -l scripts/wsl_precommit.sh` (after
+`scripts/wsl_test.sh` has made the environment) instead of installing the git
+hook; the script also sets up git for line endings and for worktrees made on
+Windows.
+
 Test fixtures must follow the policy in `tests/fixtures/README.md` (enforced by
 a test).
 

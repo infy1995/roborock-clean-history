@@ -72,7 +72,8 @@ A change that adds behaviour must be understandable from a debug log.
   `python scripts/check_versions.py` pass, and for the card `npm run verify` in
   `card/` (in WSL: `scripts/wsl_card.sh`). CI runs all of them;
   `scripts/wsl_test.sh` runs only the Python tests, from a copy of the working
-  tree outside the repository.
+  tree outside the repository. The pre-commit hooks (in WSL:
+  `scripts/wsl_precommit.sh`) run the Python checks; they are optional.
 - The built card bundle is never committed; CI and the release workflow build it.
 - Fixtures hold no real data; see
   [tests/fixtures/README.md](tests/fixtures/README.md).
