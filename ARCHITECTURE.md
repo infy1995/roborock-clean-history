@@ -113,11 +113,12 @@ last event.
 The websocket command `roborock_dashboard/history` only reads the cache.
 `roborock_dashboard/record` goes through the manager (`async_get_record`): a
 cached record is answered at once; otherwise the manager checks the conditions
-of the fill (`_record_blocker`, without the limit per update) and calls the history's `async_ensure`, which
-adds that the history is ready and idle and that the id is listed and not
-waiting for a retry. Such a request takes the same slot as one of the fill, so
-it is cancelled by the same events. It is the one request that core's updates do
-not trigger. Nothing is queued: a refused caller asks again.
+of the fill (`_record_blocker`, without the limit per update) and calls the
+history's `async_ensure`, which adds that the history is ready and idle and that
+the id is listed and not waiting for a retry or for the end of the dock work.
+Such a request takes the same slot as one of the fill, so it is cancelled by the
+same events. It is the one request that core's updates do not trigger. Nothing is
+queued: a refused caller asks again.
 
 ## History storage
 
@@ -129,8 +130,8 @@ not trigger. Nothing is queued: a refused caller asks again.
   Assistant names stores in its messages.
 - It holds the records, keyed by the requested id (not by the record's `begin`),
   the ids that are never announced as new, and the ids to be read again
-  (`reread`; optional, as older files lack it, so the version did not change). The newest records are kept, as
-  many as the retention option says.
+  (`reread`; optional, as older files lack it, so the version did not change).
+  The newest records are kept, as many as the retention option says.
 - The version is `STORAGE_VERSION`. A store of another version, or one that
   cannot be read, is left untouched and nothing is saved in that run; content
   that is not a history is replaced.
