@@ -20,8 +20,8 @@ from tests.entity_helpers import (
     register_core_device,
     setup_ours,
 )
+from tests.integration.test_setup import _coordinator
 from tests.live_helpers import room_event
-from tests.test_setup import _coordinator
 from tests.timeline_helpers import BASE
 
 

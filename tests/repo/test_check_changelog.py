@@ -5,7 +5,7 @@ from pathlib import Path
 import check_changelog
 import pytest
 
-SCRIPT = Path(__file__).parents[1] / "scripts" / "check_changelog.py"
+SCRIPT = Path(__file__).parents[2] / "scripts" / "check_changelog.py"
 CHANGELOG = ["README.md", "CHANGELOG.md"]
 
 

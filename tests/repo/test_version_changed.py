@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import version_changed
 
-ROOT = Path(__file__).parents[1]
+ROOT = Path(__file__).parents[2]
 SCRIPT = ROOT / "scripts" / "version_changed.py"
 MANIFEST = "custom_components/roborock_dashboard/manifest.json"
 ZERO = "0" * 40

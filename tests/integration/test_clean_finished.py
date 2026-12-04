@@ -28,8 +28,8 @@ from tests.entity_helpers import (
     register_core_device,
     setup_ours,
 )
+from tests.integration.test_setup import _coordinator
 from tests.live_helpers import room_event
-from tests.test_setup import _coordinator
 from tests.timeline_helpers import BASE
 
 PACKAGE = "custom_components.roborock_dashboard"
@@ -308,7 +308,7 @@ async def test_unload_removes_the_history_listener(
 
 def _examples(start: str) -> list[str]:
     """The YAML blocks of the page that start like this."""
-    page = Path(__file__).parent.parent / "docs" / "automations.md"
+    page = Path(__file__).parents[2] / "docs" / "automations.md"
     blocks = re.findall(
         r"^```yaml\n(.*?)^```", page.read_text(encoding="utf-8"), flags=re.M | re.S
     )

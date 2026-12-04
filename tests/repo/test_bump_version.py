@@ -7,7 +7,7 @@ from pathlib import Path
 import bump_version
 import pytest
 
-ROOT = Path(__file__).parents[1]
+ROOT = Path(__file__).parents[2]
 SCRIPT = ROOT / "scripts" / "bump_version.py"
 MANIFEST = Path("custom_components") / "roborock_dashboard" / "manifest.json"
 TODAY = date(2026, 12, 10)

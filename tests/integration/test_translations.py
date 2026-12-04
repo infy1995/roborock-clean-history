@@ -5,7 +5,7 @@ import pytest
 
 from custom_components.roborock_dashboard.parsing import CleanTimelineEventType
 
-COMPONENT = Path(__file__).parent.parent / "custom_components" / "roborock_dashboard"
+COMPONENT = Path(__file__).parents[2] / "custom_components" / "roborock_dashboard"
 
 
 def _keys(node: dict, prefix: str = "") -> set[str]:

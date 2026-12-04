@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-ROOT = Path(__file__).parent.parent
+ROOT = Path(__file__).parents[2]
 
 OLD_NAMES = (
     "roborock_clean_history",
@@ -24,7 +24,7 @@ NEW_DOMAIN = "roborock_dashboard"
 NEW_ZIP = f"{NEW_DOMAIN}.zip"
 
 # The changelog keeps the released history; this file lists the old names.
-ALLOWED_FILES = {"CHANGELOG.md", "tests/test_rename_guard.py"}
+ALLOWED_FILES = {"CHANGELOG.md", "tests/repo/test_rename_guard.py"}
 # Fallback tree walk (only used when git cannot list files): skipped folders.
 SKIPPED_DIRS = {
     ".git",

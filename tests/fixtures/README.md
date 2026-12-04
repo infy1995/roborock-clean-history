@@ -1,6 +1,6 @@
 # Test fixtures
 
-Policy, enforced by `tests/test_fixtures_policy.py`:
+Policy, enforced by `tests/repo/test_fixtures_policy.py`:
 
 - Only simulator-generated or sanitized data.
 - No real map blobs.

@@ -2,7 +2,7 @@
 
 What each part does and how data moves. The rules are in
 [AGENTS.md](AGENTS.md). Keep this file up to date: a pull request that changes
-modules or data flow changes it too. `tests/test_architecture.py` checks that
+modules or data flow changes it too. `tests/repo/test_architecture.py` checks that
 every module of the integration is named here and that the named files exist.
 What users see is described in [docs/](docs/README.md).
 
@@ -193,9 +193,11 @@ is a placeholder that does not use the websocket commands yet.
 
 ## Tests
 
-`tests/` runs against a real Home Assistant test instance with a faked core
-coordinator (`tests/live_helpers.py`); the tests of the parsers in
-`tests/parsing/` need no instance. `tests/test_core_compat.py` warns when core
-changes the internals the integration relies on. Further tests guard the scripts, workflows,
-documentation and fixtures. A development Home Assistant is described in
+The tests are grouped by area. `tests/integration/` runs against a real Home
+Assistant test instance with a faked core coordinator (`tests/live_helpers.py`);
+the tests of the parsers in `tests/parsing/` need no instance.
+`tests/integration/test_core_compat.py` warns when core changes the internals
+the integration relies on. `tests/repo/` guards the scripts, workflows,
+documentation, fixtures and the old project name. Shared fixtures, helpers and
+data stay directly in `tests/`. A development Home Assistant is described in
 [dev/README.md](dev/README.md).

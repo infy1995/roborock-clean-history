@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).parent.parent / "scripts" / "wsl_test.sh"
+SCRIPT = Path(__file__).parents[2] / "scripts" / "wsl_test.sh"
 # Stands in for the venv's python: records where and how pytest would run.
 FAKE_PYTHON = """#!/usr/bin/env bash
 pwd > "$HOME/cwd"

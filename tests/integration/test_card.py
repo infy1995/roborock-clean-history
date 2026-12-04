@@ -15,7 +15,7 @@ from homeassistant.setup import async_setup_component
 from custom_components.roborock_dashboard.card import async_register_card
 from custom_components.roborock_dashboard.const import CARD_URL, DOMAIN
 
-MANIFEST = Path(__file__).parents[1] / "custom_components" / DOMAIN / "manifest.json"
+MANIFEST = Path(__file__).parents[2] / "custom_components" / DOMAIN / "manifest.json"
 VERSION = json.loads(MANIFEST.read_text())["version"]
 VERSIONED_URL = f"{CARD_URL}?v={VERSION}"
 

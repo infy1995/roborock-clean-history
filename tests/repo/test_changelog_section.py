@@ -5,7 +5,7 @@ from pathlib import Path
 import changelog_section
 import pytest
 
-ROOT = Path(__file__).parents[1]
+ROOT = Path(__file__).parents[2]
 SCRIPT = ROOT / "scripts" / "changelog_section.py"
 
 CHANGELOG = """# Changelog
