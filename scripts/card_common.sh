@@ -16,6 +16,9 @@ sync_card() {
   mkdir -p "$BUILD/custom_components/roborock_dashboard"
   cp "$REPO/custom_components/roborock_dashboard/manifest.json" \
     "$BUILD/custom_components/roborock_dashboard/manifest.json"
+  # Card tests and demo read the shared websocket fixtures.
+  mkdir -p "$BUILD/tests/fixtures/websocket"
+  cp "$REPO/tests/fixtures/websocket/"*.json "$BUILD/tests/fixtures/websocket/"
   cd "$BUILD/card"
   if [ -f package-lock.json ]; then
     npm ci --no-audit --no-fund

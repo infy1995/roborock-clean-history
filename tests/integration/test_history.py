@@ -1614,3 +1614,82 @@ async def test_a_failed_early_request_waits_for_the_dock_and_costs_nothing(
     assert source.calls.count(BASE + 1) == 4
     assert "attempt 1 of 4" in caplog.text
     await history.async_stop()
+
+
+async def test_change_listener_fires_on_add_and_prune(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    source = FakeRecords(BASE + 10)
+    history = await load(hass, source, retention=1)
+    changes = 0
+    broken_calls = 0
+
+    def on_change() -> None:
+        nonlocal changes
+        changes += 1
+
+    def broken() -> None:
+        nonlocal broken_calls
+        broken_calls += 1
+        raise RuntimeError("boom")
+
+    remove_broken = history.add_change_listener(broken)
+    remove = history.add_change_listener(on_change)
+
+    # No-op observe does not fire.
+    history.async_observe()
+    assert changes == 0
+
+    # Adding a record fires.
+    assert await history.async_fetch_next() is not None
+    assert changes == 1
+    assert broken_calls == 1
+    assert "A clean history change listener failed" in caplog.text
+    remove_broken()
+
+    # Adding a newer record prunes the first (retention=1) and fires once.
+    source.ids = [BASE + 20, BASE + 10]
+    history.async_observe()
+    assert changes == 1
+    assert await history.async_fetch_next() is not None
+    assert changes == 2
+
+    # Unsubscribe stops notifications.
+    remove()
+    remove()  # idempotent
+    source.ids = [BASE + 30, BASE + 20]
+    assert await history.async_fetch_next() is not None
+    assert changes == 2
+    await history.async_stop()
+
+
+async def test_change_listener_fires_on_give_up(
+    hass: HomeAssistant, clock: SimpleNamespace
+) -> None:
+    source = FakeRecords(BASE + 40)
+    source.failing = {BASE + 40}
+    history = await load(hass, source)
+    changes = 0
+
+    def on_change() -> None:
+        nonlocal changes
+        changes += 1
+
+    history.add_change_listener(on_change)
+
+    # Failing without giving up does not change records or complete.
+    assert await history.async_fetch_next() is None
+    assert changes == 0
+
+    for _ in range(2):
+        clock.now += 1800
+        assert await history.async_fetch_next() is None
+    assert changes == 0
+
+    # 4th attempt gives up -> complete becomes True -> fires!
+    clock.now += 1800
+    assert await history.async_fetch_next() is None
+    assert history.complete is True
+    assert changes == 1
+    await history.async_stop()
+    history.async_observe()  # stopped -> not ready

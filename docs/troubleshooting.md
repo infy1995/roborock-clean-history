@@ -62,6 +62,7 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `History of ...ABCD: 1 unusable entries dropped` | Single stored records could not be used; they are asked again. |
 | `Record list of ...ABCD unreadable: <error type>` | The list of past cleans held by core could not be read. |
 | `A clean history listener failed` | A subscriber of the history raised an error (logged with details, also without debug logging). |
+| `A clean history change listener failed` | A websocket subscriber of the history raised an error (logged with details, also without debug logging). |
 | `A live clean listener failed` | An entity or websocket subscriber raised an error (logged with details, also without debug logging). |
 | `Card bundle roborock-dashboard-card.js not found; the dashboard card will not load (release builds include it)` | Warning: the integration was installed without the built card. |
 | `Registering the card resource <url>`, `Updating the card resource to <url>`, `Card resource <url> is already registered` | The card resource was added, updated or found. |

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import probatio
@@ -24,6 +25,7 @@ _LOGGER = logging.getLogger(__name__)
 COMMAND_LIVE = "roborock_dashboard/live"
 COMMAND_SUBSCRIBE_LIVE = "roborock_dashboard/subscribe_live"
 COMMAND_HISTORY = "roborock_dashboard/history"
+COMMAND_SUBSCRIBE_HISTORY = "roborock_dashboard/subscribe_history"
 COMMAND_RECORD = "roborock_dashboard/record"
 
 DEFAULT_HISTORY_LIMIT = 50
@@ -137,6 +139,56 @@ async def ws_live(
         connection.send_result(msg["id"], live_payload(manager.live))
 
 
+@callback
+def _subscribe_manager(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    attach: Callable[[VacuumManager, Callable[[], None]], Callable[[], None]],
+    payload: Callable[[VacuumManager], dict[str, Any]],
+) -> None:
+    """Subscribe a websocket client to a manager and follow it across reloads."""
+    manager = _require_manager(hass, connection, msg)
+    if manager is None:
+        return
+    msg_id = msg["id"]
+    # The listener moves to the manager that replaces this one after a reload
+    # (options change, core entry reload): the same config entry announces it.
+    # Limitation: a manager that stops and is not replaced does not tell its
+    # listeners, so a subscriber then keeps its last payload until the card
+    # resubscribes; the card should resubscribe when the connection drops.
+    current = manager
+
+    @callback
+    def push() -> None:
+        connection.send_message(websocket_api.event_message(msg_id, payload(current)))
+
+    remove_listener = attach(manager, push)
+
+    @callback
+    def manager_added(added: VacuumManager) -> None:
+        nonlocal current, remove_listener
+        if added.duid != manager.duid or added is current:
+            return
+        remove_listener()
+        current = added
+        remove_listener = attach(added, push)
+        push()
+
+    remove_dispatcher = async_dispatcher_connect(
+        hass, SIGNAL_MANAGER_ADDED.format(manager.entry.entry_id), manager_added
+    )
+
+    @callback
+    def unsubscribe() -> None:
+        remove_dispatcher()
+        remove_listener()
+
+    connection.subscriptions[msg_id] = unsubscribe
+    connection.send_result(msg_id)
+    push()
+
+
 @websocket_api.websocket_command(
     {
         probatio.Required("type"): COMMAND_SUBSCRIBE_LIVE,
@@ -150,44 +202,39 @@ async def ws_subscribe_live(
     msg: dict[str, Any],
 ) -> None:
     """Send the live clean now and again on every update, until cancelled."""
-    manager = _require_manager(hass, connection, msg)
-    if manager is None:
-        return
-    msg_id = msg["id"]
-    # The listener moves to the manager that replaces this one after a reload
-    # (options change, core entry reload): the same config entry announces it.
-    # Limitation: a manager that stops and is not replaced does not tell its
-    # listeners, so a subscriber then keeps its last payload until the card
-    # resubscribes; the card should resubscribe when the connection drops.
-    current = manager
-    remove_listener = manager.add_live_listener(lambda live, _events: push(live))
-
-    @callback
-    def push(live: LiveClean) -> None:
-        connection.send_message(websocket_api.event_message(msg_id, live_payload(live)))
-
-    @callback
-    def manager_added(added: VacuumManager) -> None:
-        nonlocal current, remove_listener
-        if added.duid != manager.duid or added is current:
-            return
-        remove_listener()
-        current = added
-        remove_listener = added.add_live_listener(lambda live, _events: push(live))
-        push(added.live)
-
-    remove_dispatcher = async_dispatcher_connect(
-        hass, SIGNAL_MANAGER_ADDED.format(manager.entry.entry_id), manager_added
+    _subscribe_manager(
+        hass,
+        connection,
+        msg,
+        lambda manager, push: manager.add_live_listener(lambda _live, _events: push()),
+        lambda manager: live_payload(manager.live),
     )
 
-    @callback
-    def unsubscribe() -> None:
-        remove_dispatcher()
-        remove_listener()
 
-    connection.subscriptions[msg_id] = unsubscribe
-    connection.send_result(msg_id)
-    push(manager.live)
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): COMMAND_SUBSCRIBE_HISTORY,
+        probatio.Required("entity_id"): cv.entity_id,
+        probatio.Optional("limit", default=DEFAULT_HISTORY_LIMIT): probatio.All(
+            int, probatio.Range(min=1, max=MAX_RETENTION)
+        ),
+    }
+)
+@websocket_api.async_response
+async def ws_subscribe_history(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Send the cached cleans now and again on every change, until cancelled."""
+    limit = msg["limit"]
+    _subscribe_manager(
+        hass,
+        connection,
+        msg,
+        lambda manager, push: manager.history.add_change_listener(push),
+        lambda manager: history_payload(manager.history, limit),
+    )
 
 
 @websocket_api.websocket_command(
@@ -252,4 +299,5 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_live)
     websocket_api.async_register_command(hass, ws_subscribe_live)
     websocket_api.async_register_command(hass, ws_history)
+    websocket_api.async_register_command(hass, ws_subscribe_history)
     websocket_api.async_register_command(hass, ws_record)

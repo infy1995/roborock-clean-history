@@ -1,0 +1,48 @@
+{
+  "records": [
+    {
+      "record_id": 1700090000,
+      "begin": "2023-11-15T23:13:20+00:00",
+      "end": "2023-11-15T23:28:20+00:00",
+      "duration_s": 900,
+      "area_m2": 24.5,
+      "cleaned_area_m2": 24.5,
+      "clean_times": 1,
+      "start_type": "button",
+      "clean_type": "unknown",
+      "finish_reason": "unknown",
+      "error": 0,
+      "result": "completed"
+    },
+    {
+      "record_id": 1700007200,
+      "begin": "2023-11-15T00:13:20+00:00",
+      "end": "2023-11-15T00:20:00+00:00",
+      "duration_s": 400,
+      "area_m2": 10.0,
+      "cleaned_area_m2": 10.0,
+      "clean_times": 2,
+      "start_type": "unknown",
+      "clean_type": "unknown",
+      "finish_reason": "unknown",
+      "error": 0,
+      "result": "interrupted"
+    },
+    {
+      "record_id": 1700000000,
+      "begin": "2023-11-14T22:13:20+00:00",
+      "end": null,
+      "duration_s": null,
+      "area_m2": null,
+      "cleaned_area_m2": null,
+      "clean_times": null,
+      "start_type": null,
+      "clean_type": null,
+      "finish_reason": null,
+      "error": null,
+      "result": "interrupted"
+    }
+  ],
+  "total": 3,
+  "complete": true
+}
