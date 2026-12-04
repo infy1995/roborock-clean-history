@@ -27,6 +27,11 @@ tests are supported on Linux and macOS, so on Windows use WSL.
 shortcuts for the same commands (a virtual environment and build directory
 outside the repository; set `REFRESH=1` to rebuild it from the pins, and
 `PYTHON_VERSION` to override the interpreter); they are not required.
+`wsl_test.sh` copies the working tree fresh to
+`~/.cache/wsl-builds/roborock-dashboard-py` and runs pytest there, because
+reading the checkout from `/mnt/c` is several times slower. Pass paths relative
+to the repository root, run one at a time, and expect reports such as
+`.coverage` in the copy, not in the checkout.
 
 `python-roborock` is pinned to the version required by the Home Assistant
 release that the test plugin pins, because the integration runs on core's copy
@@ -51,6 +56,9 @@ A development Home Assistant in Docker is described in `dev/README.md`.
 User documentation lives in `docs/` (the README is the short page shown in
 HACS and the Marketplace); a pull request that changes behavior updates the
 matching page there, and `tests/test_docs.py` checks the links.
+
+Ruff's rule set is in `pyproject.toml`. Fix what it reports; a `noqa` needs a
+reason on the same line.
 
 CI (`.github/workflows`) runs ruff, the Python tests and the card checks. The
 hassfest and HACS validation workflows run only on GitHub; they cannot be run

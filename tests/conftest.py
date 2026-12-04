@@ -13,6 +13,8 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.roborock_dashboard import card
+
 
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
@@ -100,8 +102,6 @@ def card_bundle(
     neither need it nor change behavior when it happens to exist. A test that
     wants it absent patches ``BUNDLE_PATH`` itself.
     """
-    from custom_components.roborock_dashboard import card
-
     stub = tmp_path_factory.mktemp("frontend") / "roborock-dashboard-card.js"
     stub.write_text("// stub card bundle")
     monkeypatch.setattr(card, "BUNDLE_PATH", stub)

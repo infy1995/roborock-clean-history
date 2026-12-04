@@ -56,17 +56,19 @@ def previous_tag(releases_json: str, current: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
-    if len(args) == 3 and args[0] == "compose":
-        curated, generated = (
-            Path(name).read_text(encoding="utf-8") for name in args[1:]
-        )
-        sys.stdout.write(compose(curated, generated))
-        return 0
-    if len(args) == 2 and args[0] == "previous":
-        print(previous_tag(sys.stdin.read(), args[1]))
-        return 0
-    print(USAGE, file=sys.stderr)
-    return 2
+    match args:
+        case ["compose", curated_file, generated_file]:
+            curated, generated = (
+                Path(name).read_text(encoding="utf-8")
+                for name in (curated_file, generated_file)
+            )
+            sys.stdout.write(compose(curated, generated))
+        case ["previous", current]:
+            print(previous_tag(sys.stdin.read(), current))
+        case _:
+            print(USAGE, file=sys.stderr)
+            return 2
+    return 0
 
 
 if __name__ == "__main__":

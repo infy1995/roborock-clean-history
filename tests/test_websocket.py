@@ -2,6 +2,7 @@ import json
 from typing import Any
 from unittest.mock import patch
 
+from homeassistant.components.websocket_api.const import DOMAIN as WS
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -243,7 +244,7 @@ async def test_payload_has_no_duid(
     hass: HomeAssistant, make_roborock_entry, hass_ws_client
 ) -> None:
     duid = "SECRETDUID1234"
-    _, entry, (vacuum_id,) = await _setup(hass, make_roborock_entry, duid)
+    _, _, (vacuum_id,) = await _setup(hass, make_roborock_entry, duid)
     client = await hass_ws_client(hass)
     await client.send_json_auto_id(
         {"type": "roborock_dashboard/live", "entity_id": vacuum_id}
@@ -265,7 +266,8 @@ async def test_subscribe_sends_initial_and_updates(
         {"type": "roborock_dashboard/subscribe_live", "entity_id": vacuum_id}
     )
     first = await client.receive_json()
-    assert first["success"] and first["result"] is None
+    assert first["success"]
+    assert first["result"] is None
     initial = await client.receive_json()
     assert initial["type"] == "event"
     assert initial["event"]["events"] == []
@@ -379,8 +381,6 @@ async def test_two_vacuums_answer_independently(
 async def test_requires_authenticated_user(
     hass: HomeAssistant, make_roborock_entry, hass_ws_client
 ) -> None:
-    from homeassistant.components.websocket_api.const import DOMAIN as WS
-
     await _setup(hass, make_roborock_entry, "a")
     handlers = hass.data[WS]
     for command in ("roborock_dashboard/live", "roborock_dashboard/subscribe_live"):
@@ -403,7 +403,7 @@ async def _subscribe(client, entity_id: str) -> int:
 async def test_subscription_survives_a_manager_reload(
     hass: HomeAssistant, make_roborock_entry, hass_ws_client
 ) -> None:
-    core, entry, (vacuum_id,) = await _setup(hass, make_roborock_entry, "a")
+    _, entry, (vacuum_id,) = await _setup(hass, make_roborock_entry, "a")
     old = manager_of(entry, "a")
     client = await hass_ws_client(hass)
     msg_id = await _subscribe(client, vacuum_id)
@@ -444,7 +444,7 @@ async def test_disconnect_after_reload_leaves_no_listeners(
 async def test_other_vacuum_announced_does_not_move_the_subscription(
     hass: HomeAssistant, make_roborock_entry, hass_ws_client
 ) -> None:
-    core, entry, (vacuum_id,) = await _setup(hass, make_roborock_entry, "a")
+    _, entry, (vacuum_id,) = await _setup(hass, make_roborock_entry, "a")
     mine = manager_of(entry, "a")
     client = await hass_ws_client(hass)
     await _subscribe(client, vacuum_id)

@@ -84,7 +84,7 @@ class LastCleanEventSensor(_TimelineSensor):
     """The type of the latest event of the live clean timeline."""
 
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = [_option(name) for name in EVENT_TYPES]
+    _attr_options = [_option(name) for name in EVENT_TYPES]  # noqa: RUF012 - HA declares it per instance, so no ClassVar
 
     def __init__(self, manager: VacuumManager, device: DeviceEntry) -> None:
         super().__init__(manager, "last_clean_event", device)

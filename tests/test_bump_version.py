@@ -66,7 +66,7 @@ def test_parse_version_accepts_plain_versions(text, expected):
     ["", "1", "1.2", "1.2.3.4", "v1.2.3", "1.2.3-rc.1", "1.2.x", " 1.2.3", "01.2.3"],
 )
 def test_parse_version_rejects_everything_else(text):
-    with pytest.raises(bump_version.BumpError, match="X.Y.Z"):
+    with pytest.raises(bump_version.BumpError, match=r"X\.Y\.Z"):
         bump_version.parse_version(text)
 
 

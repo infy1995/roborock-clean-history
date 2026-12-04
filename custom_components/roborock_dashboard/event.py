@@ -78,7 +78,7 @@ class CleanFinishedEventEntity(DashboardEntity, EventEntity):
     that order.
     """
 
-    _attr_event_types = [COMPLETED, INTERRUPTED]
+    _attr_event_types = [COMPLETED, INTERRUPTED]  # noqa: RUF012 - HA declares it per instance, so no ClassVar
 
     def __init__(self, manager: VacuumManager, device: DeviceEntry) -> None:
         super().__init__(manager, "clean_finished", device)

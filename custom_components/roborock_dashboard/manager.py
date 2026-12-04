@@ -430,7 +430,7 @@ class VacuumManager:
                     type(err).__name__,
                 )
 
-    def _record_blocker(self) -> str | None:
+    def _record_blocker(self) -> str | None:  # noqa: PLR0911 - one return per reason
         """Why no record may be requested from the robot now, if anything.
 
         Not during a clean, nor in the tail after it until the timeline reported

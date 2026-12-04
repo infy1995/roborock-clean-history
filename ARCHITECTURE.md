@@ -169,7 +169,7 @@ is a placeholder that does not use the websocket commands yet.
 
 | Script | What it does |
 | --- | --- |
-| `scripts/wsl_test.sh` | Python tests with coverage in WSL. |
+| `scripts/wsl_test.sh` | Python tests with coverage in WSL, from a fresh copy on the Linux disk. |
 | `scripts/wsl_card.sh` | Lints, tests and builds the card in WSL, using `scripts/card_common.sh`. |
 | `scripts/bump_version.py` | Bumps the version and rolls the changelog. |
 | `scripts/check_versions.py` | Checks that manifest, changelog and tag agree. |

@@ -51,7 +51,7 @@ def _tracked_files() -> list[str]:
     """
     git = shutil.which("git")
     if git is not None:
-        result = subprocess.run(  # noqa: S603
+        result = subprocess.run(
             [git, "ls-files", "-z"],
             cwd=ROOT,
             capture_output=True,

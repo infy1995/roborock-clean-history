@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from homeassistant.components.websocket_api.const import DOMAIN as WS
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import async_capture_events
@@ -166,7 +167,7 @@ class Vacuum:
 
 @pytest.fixture
 async def vacuum(hass: HomeAssistant, make_roborock_entry, hass_ws_client) -> Vacuum:
-    core, entry, (core_vacuum,) = await _setup(hass, make_roborock_entry, DUID)
+    _, entry, (core_vacuum,) = await _setup(hass, make_roborock_entry, DUID)
     manager = manager_of(entry, DUID)
     robot = Robot()
     manager.coordinator.properties_api.command.send.side_effect = robot.send
@@ -336,7 +337,8 @@ async def test_a_listed_record_is_fetched_once(
     vacuum.list(BASE)
     first = await vacuum.send("record", record_id=BASE)
     second = await vacuum.send("record", record_id=BASE)
-    assert first["success"] and second["success"]
+    assert first["success"]
+    assert second["success"]
     result = first["result"]
     assert result == second["result"]
     assert set(result) == DETAIL_KEYS
@@ -603,8 +605,6 @@ async def test_payloads_hold_no_device_id(hass: HomeAssistant, vacuum: Vacuum) -
 async def test_history_commands_need_authentication(
     hass: HomeAssistant, vacuum: Vacuum
 ) -> None:
-    from homeassistant.components.websocket_api.const import DOMAIN as WS
-
     for command in ("history", "record"):
         handler, _schema = hass.data[WS][f"roborock_dashboard/{command}"]
         assert not getattr(handler, "_ws_unauth", False)

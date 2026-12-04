@@ -55,7 +55,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: DashboardConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: DashboardConfigEntry) -> bool:  # noqa: PLR0915 - the callbacks of one setup share its local state
     """Attach a manager to every V1 coordinator of the core Roborock entries.
 
     Core creates its coordinators in background tasks after an entry is loaded
