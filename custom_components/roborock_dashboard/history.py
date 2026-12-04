@@ -51,6 +51,9 @@ class CleanHistory:
         self._cache = HistoryCache(duid, retention, self._retries.given_up)
         self._file = HistoryFile(hass, duid, self._cache.contents)
         self._listeners: list[HistoryListener] = []
+        self._change_listeners: list[Callable[[], None]] = []
+        # As before the load, so that what the load brings counts as a change.
+        self._last_change_state: tuple[tuple[tuple[int, int], ...], bool] = ((), False)
         self._lock = asyncio.Lock()
         self._request: asyncio.Task[CleanRecordDetail] | None = None
         self._loaded = False
@@ -136,6 +139,16 @@ class CleanHistory:
 
         return remove
 
+    def add_change_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Call ``listener()`` when cached records or ``complete`` change."""
+        self._change_listeners.append(listener)
+
+        def remove() -> None:
+            if listener in self._change_listeners:
+                self._change_listeners.remove(listener)
+
+        return remove
+
     @callback
     def async_observe(self) -> None:
         """Take the silent backlog of a new history once the robot lists records.
@@ -154,6 +167,7 @@ class CleanHistory:
             )
             self._file.save()
         self._report()
+        self._notify_if_changed()
 
     @callback
     def async_note_wait(self, reason: str, early: bool = False) -> None:
@@ -239,6 +253,7 @@ class CleanHistory:
         """
         self._stopped = True
         self._listeners.clear()
+        self._change_listeners.clear()
         if (request := self._request) is not None:
             request.cancel()
             await asyncio.wait({request})
@@ -322,6 +337,7 @@ class CleanHistory:
             else:
                 self._retries.note_failure(record_id, error, time.monotonic())
             self._report()
+            self._notify_if_changed()
             return None
         record = request.result()
         self._retries.succeeded(record_id)
@@ -355,6 +371,24 @@ class CleanHistory:
             len(self._cache.records),
         )
         self._notify((HistoryEntry(record_id, record),), silent)
+        self._notify_if_changed()
+
+    def _snapshot(self) -> tuple[tuple[tuple[int, int], ...], bool]:
+        return (
+            tuple((k, id(v)) for k, v in sorted(self._cache.records.items())),
+            self.complete,
+        )
+
+    def _notify_if_changed(self) -> None:
+        state = self._snapshot()
+        if state == self._last_change_state:
+            return
+        self._last_change_state = state
+        for listener in tuple(self._change_listeners):
+            try:
+                listener()
+            except Exception:
+                _LOGGER.exception("A clean history change listener failed")
 
     def _notify(self, new: tuple[HistoryEntry, ...], silent: bool) -> None:
         for listener in tuple(self._listeners):

@@ -11,6 +11,7 @@ commands, need an authenticated connection.
 | [`roborock_dashboard/live`](#roborock_dashboardlive) | The live clean, once. |
 | [`roborock_dashboard/subscribe_live`](#roborock_dashboardsubscribe_live) | The live clean, on every change. |
 | [`roborock_dashboard/history`](#roborock_dashboardhistory) | The finished cleans, in short. |
+| [`roborock_dashboard/subscribe_history`](#roborock_dashboardsubscribe_history) | The finished cleans, on every change. |
 | [`roborock_dashboard/record`](#roborock_dashboardrecord) | One finished clean, in full. |
 
 ## Input
@@ -51,6 +52,7 @@ difference. End it with the standard `unsubscribe_events` command, passing the
 | `duration_s` | integer or null | Clean time in seconds. |
 | `begin` | integer or null | Start of the clean in the timeline (Unix time); null while the timeline is empty. |
 | `room_id` | integer or null | The room being cleaned: the last one entered or started and not yet finished. |
+| `rooms` | object | Room names from the current map, keyed by room number as a string (e.g. `{"16": "Kitchen"}`); empty if there are none. |
 | `events` | list | The steps of the timeline, in the order the robot sends them. |
 
 Each item of `events`:
@@ -105,6 +107,17 @@ with the same values; one the robot did not report is null. It also has
   "result": "completed"
 }
 ```
+
+## `roborock_dashboard/subscribe_history`
+
+```json
+{"id": 4, "type": "roborock_dashboard/subscribe_history", "entity_id": "vacuum.my_vacuum", "limit": 20}
+```
+
+Returns an empty result, then sends an event message with the same payload as
+`roborock_dashboard/history`, at once and whenever the cached cleans or
+`complete` change. It sends nothing to the robot. End it with
+`unsubscribe_events`.
 
 ## `roborock_dashboard/record`
 

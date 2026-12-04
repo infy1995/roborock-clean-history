@@ -1,0 +1,15 @@
+{
+  "supports_live": true,
+  "active": false,
+  "state": "charging",
+  "battery": 100,
+  "area_m2": null,
+  "duration_s": null,
+  "begin": null,
+  "room_id": null,
+  "rooms": {
+    "16": "Kitchen",
+    "17": "Living room"
+  },
+  "events": []
+}

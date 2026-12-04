@@ -25,6 +25,8 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `Coordinator ...ABCD announced while unloading; skipping` | Core announced a vacuum while this integration was being unloaded; the next setup picks it up. |
 | `Core device of ...ABCD not registered yet; waiting` | The entities are added once core has created the device. |
 | `Live timeline of ...ABCD: 12 events, 3 new` | A successful read of the live timeline. |
+| `Room names of ...ABCD: 5` | Room names were read from the current map (logged when the map changes). |
+| `Room names of ...ABCD unavailable: <error type>` | Room names could not be read from core's home trait; the old names are kept. |
 | `Live timeline refresh of ...ABCD failed: <error type>` | A request failed; the old state is kept. |
 | `Status update of ...ABCD ignored: <error type>` | A status update from core could not be processed. |
 | `Record fetch of ...ABCD after the timeline read skipped: <error type>` | Asking for a record right after a timeline read failed; the next update asks again. |
@@ -60,6 +62,7 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `History of ...ABCD: 1 unusable entries dropped` | Single stored records could not be used; they are asked again. |
 | `Record list of ...ABCD unreadable: <error type>` | The list of past cleans held by core could not be read. |
 | `A clean history listener failed` | A subscriber of the history raised an error (logged with details, also without debug logging). |
+| `A clean history change listener failed` | A websocket subscriber of the history raised an error (logged with details, also without debug logging). |
 | `A live clean listener failed` | An entity or websocket subscriber raised an error (logged with details, also without debug logging). |
 | `Card bundle roborock-dashboard-card.js not found; the dashboard card will not load (release builds include it)` | Warning: the integration was installed without the built card. |
 | `Registering the card resource <url>`, `Updating the card resource to <url>`, `Card resource <url> is already registered` | The card resource was added, updated or found. |

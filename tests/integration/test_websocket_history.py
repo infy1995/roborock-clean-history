@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -18,9 +19,9 @@ from custom_components.roborock_dashboard import history as history_module
 from custom_components.roborock_dashboard import manager as manager_module
 from custom_components.roborock_dashboard.const import DOMAIN
 from custom_components.roborock_dashboard.history_file import history_store_key
-from tests.entity_helpers import entity_id, manager_of
-from tests.integration.test_websocket import _setup
-from tests.live_helpers import ACTIVE, IDLE
+from tests.entity_helpers import coordinator, entity_id, manager_of, setup_ours
+from tests.integration.test_websocket import _register_core_vacuum, _setup
+from tests.live_helpers import ACTIVE, IDLE, FakeStatus, make_properties_api
 from tests.timeline_helpers import BASE, event, page
 
 PACKAGE = "custom_components.roborock_dashboard"
@@ -588,6 +589,161 @@ async def test_payloads_hold_no_device_id(hass: HomeAssistant, vacuum: Vacuum) -
 async def test_history_commands_need_authentication(
     hass: HomeAssistant, vacuum: Vacuum
 ) -> None:
-    for command in ("history", "record"):
+    for command in ("history", "subscribe_history", "record"):
         handler, _schema = hass.data[WS][f"roborock_dashboard/{command}"]
         assert not getattr(handler, "_ws_unauth", False)
+
+
+async def test_subscribe_history_sends_initial_updates_and_respects_limit(
+    vacuum: Vacuum,
+) -> None:
+    vacuum.list(BASE + 20, BASE + 10, BASE)
+    await vacuum.poll()  # fetches BASE + 20
+    assert vacuum.robot.records == [BASE + 20]
+
+    await vacuum.client.send_json_auto_id(
+        {
+            "type": "roborock_dashboard/subscribe_history",
+            "entity_id": vacuum.entity,
+            "limit": 1,
+        }
+    )
+    first = await vacuum.client.receive_json()
+    assert first["success"]
+    assert first["result"] is None
+    sub_id = first["id"]
+    initial = await vacuum.client.receive_json()
+    assert initial["id"] == sub_id
+    assert initial["type"] == "event"
+    assert [r["record_id"] for r in initial["event"]["records"]] == [BASE + 20]
+    assert initial["event"]["total"] == 1
+    assert initial["event"]["complete"] is False
+    # Subscribing itself sends nothing to the robot.
+    assert vacuum.robot.records == [BASE + 20]
+
+    # Next poll fetches BASE + 10: limit=1 keeps only newest, total=2.
+    await vacuum.poll()
+    update = await vacuum.client.receive_json()
+    assert update["id"] == sub_id
+    assert [r["record_id"] for r in update["event"]["records"]] == [BASE + 20]
+    assert update["event"]["total"] == 2
+    assert update["event"]["complete"] is False
+
+    # Unsubscribe ends notifications.
+    await vacuum.client.send_json_auto_id(
+        {"type": "unsubscribe_events", "subscription": sub_id}
+    )
+    assert (await vacuum.client.receive_json())["success"]
+    await vacuum.poll()  # fetches BASE, no event pushed
+
+
+async def test_subscribe_history_unknown_entity_is_not_found(vacuum: Vacuum) -> None:
+    await vacuum.client.send_json_auto_id(
+        {
+            "type": "roborock_dashboard/subscribe_history",
+            "entity_id": "vacuum.nope",
+        }
+    )
+    msg = await vacuum.client.receive_json()
+    assert not msg["success"]
+    assert msg["error"]["code"] == "not_found"
+
+
+async def test_subscribe_history_survives_a_manager_reload(
+    hass: HomeAssistant, vacuum: Vacuum
+) -> None:
+    old = vacuum.manager
+    await vacuum.client.send_json_auto_id(
+        {
+            "type": "roborock_dashboard/subscribe_history",
+            "entity_id": vacuum.entity,
+        }
+    )
+    sub_id = (await vacuum.client.receive_json())["id"]
+    await vacuum.client.receive_json()  # initial
+
+    assert await hass.config_entries.async_reload(vacuum.manager.entry.entry_id)
+    await hass.async_block_till_done()
+    new = manager_of(vacuum.manager.entry, vacuum.manager.duid)
+    assert new is not old
+    pushed = await vacuum.client.receive_json()
+    assert pushed["id"] == sub_id
+    assert pushed["event"]["total"] == 0
+
+
+async def test_history_and_record_fixtures_match_manager_payloads(
+    hass: HomeAssistant, make_roborock_entry, hass_ws_client
+) -> None:
+    fixtures = Path(__file__).parents[1] / "fixtures" / "websocket"
+    history_fixture = json.loads((fixtures / "history.json").read_text())
+    record_fixture = json.loads((fixtures / "record.json").read_text())
+
+    raw_records = {
+        1700090000: {
+            "begin": 1700090000,
+            "end": 1700090900,
+            "duration": 900,
+            "area": 24_500_000,
+            "cleaned_area": 24_500_000,
+            "clean_times": 1,
+            "start_type": 1,
+            "clean_type": 0,
+            "finish_reason": 1,
+            "error": 0,
+            "complete": 1,
+            "dust_collection_status": 1,
+            "avoid_count": 2,
+            "wash_count": 1,
+            "map_flag": 0,
+            "area_ids": [16, 17],
+        },
+        1700007200: {
+            "begin": 1700007200,
+            "end": 1700007600,
+            "duration": 400,
+            "area": 10_000_000,
+            "cleaned_area": 10_000_000,
+            "clean_times": 2,
+            "start_type": 999,
+            "clean_type": 999,
+            "finish_reason": 999,
+            "error": 0,
+            "complete": 0,
+        },
+        1700000000: {
+            "begin": 1700000000,
+        },
+    }
+
+    async def send(command: str, params: Any) -> Any:
+        if command == "get_clean_record":
+            return raw_records[params[0]]
+        return {}
+
+    api = make_properties_api(FakeStatus(**IDLE))
+    api.command.send.side_effect = send
+    api.clean_summary.records = [1700090000, 1700007200, 1700000000]
+    core = make_roborock_entry([coordinator("a", properties_api=api)])
+    vacuum_id = _register_core_vacuum(hass, core, "a", "Saros 10R")
+    entry = await setup_ours(hass)
+    core_coord = manager_of(entry, "a").coordinator
+    for _ in range(6):
+        core_coord.poll(**IDLE)
+        await asyncio.sleep(0)
+        await hass.async_block_till_done()
+        await asyncio.sleep(0)
+
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "roborock_dashboard/history", "entity_id": vacuum_id}
+    )
+    assert (await client.receive_json())["result"] == history_fixture
+
+    await client.send_json_auto_id(
+        {
+            "type": "roborock_dashboard/record",
+            "entity_id": vacuum_id,
+            "record_id": 1700090000,
+        }
+    )
+    assert (await client.receive_json())["result"] == record_fixture

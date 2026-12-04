@@ -22,6 +22,7 @@ class LiveClean:
     area_m2: float | None = None
     duration_s: int | None = None
     room_id: int | None = None
+    rooms: dict[int, str] = field(default_factory=dict)
 
 
 def status_fields(status: Any) -> dict[str, Any]:

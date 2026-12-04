@@ -1277,3 +1277,83 @@ async def test_shorter_timeline_after_a_flap_fires_everything(
     await poll_after(hass, clock, core, 15, ACTIVE)
     assert len(calls[-1][1]) == 3
     await manager.async_stop()
+
+
+async def test_manager_fills_room_names_and_notifies_on_room_change_only(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    manager, core, api = make_manager(hass, FakeStatus(**IDLE))
+    api.home = SimpleNamespace(
+        current_map_data=SimpleNamespace(
+            rooms=[SimpleNamespace(segment_id=16, raw_name="SecretKitchen")]
+        )
+    )
+    await manager.async_start()
+    assert manager.live.rooms == {16: "SecretKitchen"}
+
+    calls: list[tuple[LiveClean, tuple[Any, ...]]] = []
+    manager.add_live_listener(lambda live, events: calls.append((live, events)))
+    caplog.clear()
+
+    # Core update with unchanged rooms: no notification, no room log.
+    core.poll(**IDLE)
+    assert calls == []
+    assert not any("Room names of" in r.getMessage() for r in caplog.records)
+
+    # Core update with only rooms changed: one notification and one debug log.
+    api.home.current_map_data.rooms = [
+        SimpleNamespace(segment_id=16, raw_name="SecretKitchen"),
+        SimpleNamespace(segment_id=17, raw_name="SecretHall"),
+    ]
+    core.poll(**IDLE)
+    assert len(calls) == 1
+    assert calls[0][0].rooms == {16: "SecretKitchen", 17: "SecretHall"}
+    assert calls[0][1] == ()
+    messages = [r.getMessage() for r in caplog.records if r.name.startswith(PACKAGE)]
+    assert any("Room names of ...1234: 2" in m for m in messages)
+    assert all("SecretKitchen" not in m and "SecretHall" not in m for m in messages)
+    await manager.async_stop()
+
+
+async def test_manager_logs_room_names_unavailable_on_error(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    manager, core, _ = make_manager(hass, FakeStatus(**IDLE))
+
+    def broken_rooms() -> dict[int, str]:
+        raise RuntimeError("boom")
+
+    manager.source.room_names = broken_rooms  # type: ignore[method-assign]
+    await manager.async_start()
+    assert manager.live.rooms == {}
+    assert any(
+        "Room names of ...1234 unavailable: RuntimeError" in r.getMessage()
+        for r in caplog.records
+    )
+
+    caplog.clear()
+    core.poll(**IDLE)
+    assert not any(
+        "Room names of ...1234 unavailable" in r.getMessage() for r in caplog.records
+    )
+    await manager.async_stop()
+
+
+async def test_manager_keeps_room_names_when_the_map_cannot_be_read(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    manager, core, api = make_manager(hass, FakeStatus(**IDLE))
+    rooms = [SimpleNamespace(segment_id=16, raw_name="SecretKitchen")]
+    api.home = SimpleNamespace(current_map_data=SimpleNamespace(rooms=rooms))
+    await manager.async_start()
+    caplog.clear()
+
+    api.home.current_map_data.rooms = 123
+    core.poll(**IDLE)
+    core.poll(**IDLE)
+    assert manager.live.rooms == {16: "SecretKitchen"}
+    messages = [r.getMessage() for r in caplog.records if r.name.startswith(PACKAGE)]
+    assert [m for m in messages if "Room names of" in m] == [
+        "Room names of ...1234 unavailable: TypeError"
+    ]
+    await manager.async_stop()

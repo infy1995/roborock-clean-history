@@ -58,6 +58,7 @@ class VacuumManager:
         # Whether the history sent its request since the last core update.
         self._record_sent = False
         self._handled = HandledEvents()
+        self._rooms_error: str | None = None
         _LOGGER.debug("Manager created for vacuum %s", short_id(self.duid))
 
     @property
@@ -76,6 +77,23 @@ class VacuumManager:
             **status_fields(self.coordinator.properties_api.status),
             "supports_live": self.source.supports_live,
         }
+
+    def _read_room_names(self) -> dict[int, str]:
+        """Read room names from the source, logging on change or error."""
+        try:
+            rooms = self.source.room_names()
+        except Exception as err:
+            err_name = type(err).__name__
+            if err_name != self._rooms_error:
+                self._rooms_error = err_name
+                _LOGGER.debug(
+                    "Room names of %s unavailable: %s", short_id(self.duid), err_name
+                )
+            return self.live.rooms
+        self._rooms_error = None
+        if rooms != self.live.rooms:
+            _LOGGER.debug("Room names of %s: %d", short_id(self.duid), len(rooms))
+        return rooms
 
     def add_live_listener(self, listener: LiveListener) -> Callable[[], None]:
         """Call ``listener(live, new_events)`` after each live refresh.
@@ -105,7 +123,9 @@ class VacuumManager:
         if self._stopped:
             return
         self._unsubscribe_updates = self.coordinator.async_add_listener(self._on_update)
-        self.live = replace(self.live, **self._status_fields())
+        self.live = replace(
+            self.live, **self._status_fields(), rooms=self._read_room_names()
+        )
         self._activity.was_active = self.live.active
         _LOGGER.debug("Manager for %s started", short_id(self.duid))
         if self.live.active:
@@ -119,7 +139,7 @@ class VacuumManager:
             return
         self._record_sent = False
         try:
-            fields = self._status_fields()
+            fields = {**self._status_fields(), "rooms": self._read_room_names()}
             activity = self._activity
             was_active, active = activity.was_active, fields["active"]
             activity.was_active = active
@@ -347,6 +367,7 @@ class VacuumManager:
         self.live = replace(
             self.live,
             **self._status_fields(),
+            rooms=self._read_room_names(),
             timeline=timeline,
             last_event=timeline.events[-1] if timeline.events else None,
             room_id=current_room(timeline),
