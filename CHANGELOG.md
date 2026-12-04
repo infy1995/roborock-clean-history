@@ -19,8 +19,8 @@ changes bump the minor version.
   command can read a record from that moment too.
 - A record read while the dock was still working is read once more after the
   dock has finished. If the vacuum then reports different values, the stored
-  record, the websocket commands and the attributes of the last "Clean
-  finished" event are updated. No new event fires and the event type stays.
+  record and so the websocket commands have the new ones. The "Clean finished"
+  entity keeps what it fired with: nothing fires or changes a second time.
 
 ## [0.4.0] - 2026-12-03
 

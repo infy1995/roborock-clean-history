@@ -1536,15 +1536,12 @@ async def test_an_early_record_waits_in_the_store_to_be_read_again(
 
     history = await load(hass, source)
     calls = listen(history)
-    updates: list[HistoryEntry] = []
-    history.add_update_listener(updates.append)
     assert await history.async_fetch_next(early=True) is None
     source.begins = {BASE: BASE + 2}
     await history.async_fetch_next()
     assert await history.async_fetch_next() is None
     assert source.calls == [BASE, BASE]
     assert history.get(BASE) == CleanRecordDetail(begin=BASE + 2)
-    assert updates == [HistoryEntry(BASE, CleanRecordDetail(begin=BASE + 2))]
     assert calls == []
     await history.async_stop()
     assert pending_again(hass_storage) == []
@@ -1555,31 +1552,11 @@ async def test_an_unchanged_second_read_notifies_nobody(
     hass: HomeAssistant, caplog: pytest.LogCaptureFixture
 ) -> None:
     history = await load(hass, FakeRecords(BASE))
-    updates: list[HistoryEntry] = []
-    remove = history.add_update_listener(updates.append)
     await history.async_fetch_next(early=True)
+    calls = listen(history)
     await history.async_fetch_next()
-    assert updates == []
+    assert calls == []
     assert f"record {BASE} read again, unchanged" in caplog.text
-    remove()
-    remove()
-    await history.async_stop()
-
-
-async def test_a_broken_update_listener_is_contained(
-    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
-) -> None:
-    source = FakeRecords(BASE)
-    history = await load(hass, source)
-
-    def broken(entry: HistoryEntry) -> None:
-        raise ValueError
-
-    history.add_update_listener(broken)
-    await history.async_fetch_next(early=True)
-    source.begins = {BASE: BASE + 2}
-    assert await history.async_fetch_next() is not None
-    assert "A clean history listener failed" in caplog.text
     await history.async_stop()
 
 

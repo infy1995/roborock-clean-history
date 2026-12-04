@@ -100,7 +100,6 @@ def _name(value: Enum | None) -> str | None:
 
 
 type HistoryListener = Callable[[tuple[HistoryEntry, ...], bool], None]
-type UpdateListener = Callable[[HistoryEntry], None]
 
 
 def history_store_key(duid: str) -> str:
@@ -156,7 +155,6 @@ class CleanHistory:
             self._store.key, {}
         )
         self._listeners: list[HistoryListener] = []
-        self._update_listeners: list[UpdateListener] = []
         self._lock = asyncio.Lock()
         self._request: asyncio.Task[CleanRecordDetail] | None = None
         self._loaded = False
@@ -312,21 +310,6 @@ class CleanHistory:
 
         return remove
 
-    def add_update_listener(self, listener: UpdateListener) -> Callable[[], None]:
-        """Call ``listener(entry)`` when a second read changed a cached record.
-
-        Such a record is not new: ``add_listener`` listeners are not called.
-
-        Returns a function that removes the listener again.
-        """
-        self._update_listeners.append(listener)
-
-        def remove() -> None:
-            if listener in self._update_listeners:
-                self._update_listeners.remove(listener)
-
-        return remove
-
     @callback
     def async_observe(self) -> None:
         """Take the silent backlog of a new history once the robot lists records.
@@ -445,7 +428,6 @@ class CleanHistory:
         """
         self._stopped = True
         self._listeners.clear()
-        self._update_listeners.clear()
         if (request := self._request) is not None:
             request.cancel()
             await asyncio.wait({request})
@@ -697,7 +679,10 @@ class CleanHistory:
         self._notify((HistoryEntry(record_id, record),), silent)
 
     def _replace(self, record_id: int, record: CleanRecordDetail) -> None:
-        """Take the second read of a cached record; it is not news."""
+        """Take the second read of a cached record.
+
+        It is not news, so no listener is told: the cache just holds it.
+        """
         changed = record != self._records[record_id]
         self._records[record_id] = record
         self._reread.discard(record_id)
@@ -708,13 +693,6 @@ class CleanHistory:
             record_id,
             "updated" if changed else "unchanged",
         )
-        if not changed:
-            return
-        for listener in tuple(self._update_listeners):
-            try:
-                listener(HistoryEntry(record_id, record))
-            except Exception:
-                _LOGGER.exception("A clean history listener failed")
 
     def _prune(self) -> bool:
         """Drop the oldest records beyond the retention."""

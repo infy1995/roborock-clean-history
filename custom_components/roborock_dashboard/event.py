@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from typing import Any
 
 from homeassistant.components.event import EventEntity
 from homeassistant.core import HomeAssistant, callback
@@ -77,9 +76,6 @@ class CleanFinishedEventEntity(DashboardEntity, EventEntity):
     to catch up on fire in the order they happened. Only a record that had to be
     retried, or a newer one asked for over the websocket before its turn, breaks
     that order.
-
-    The attributes of the last event follow its cached record, which a second
-    read may change; that is not another event.
     """
 
     _attr_event_types = [COMPLETED, INTERRUPTED]
@@ -89,40 +85,7 @@ class CleanFinishedEventEntity(DashboardEntity, EventEntity):
 
     @callback
     def _subscribe(self) -> Callable[[], None]:
-        history = self._manager.history
-        removers = (
-            history.add_listener(self._handle_records),
-            history.add_update_listener(self._handle_update),
-        )
-
-        def remove() -> None:
-            for remover in removers:
-                remover()
-
-        return remove
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any] | None:
-        """The cached record of the last event as it is now.
-
-        These take the place of the event's own attributes; the event type stays.
-        """
-        record_id = self.state_attributes.get("record_id")
-        if record_id is None:
-            return None
-        record = self._manager.history.get(record_id)
-        return None if record is None else HistoryEntry(record_id, record).summary()
-
-    @callback
-    def _handle_update(self, entry: HistoryEntry) -> None:
-        if entry.record_id != self.state_attributes.get("record_id"):
-            return
-        self.async_write_ha_state()
-        _LOGGER.debug(
-            "Clean finished of %s: record %s read again; attributes updated, no event",
-            short_id(self._manager.duid),
-            entry.record_id,
-        )
+        return self._manager.history.add_listener(self._handle_records)
 
     @callback
     def _handle_records(self, new: tuple[HistoryEntry, ...], silent: bool) -> None:

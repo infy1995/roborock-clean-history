@@ -60,13 +60,12 @@ When it fires:
 - If the next clean starts before the record was read, it is read after that
   next clean, and the two events arrive in the order of the cleans.
 - A record read while the dock was still working is
-  [read once more](#clean-history) after the dock has finished. If it changed,
-  the attributes of the entity follow the new record when it is the one of the
-  last event. This is not a new event: the state (the time of the event) and the
-  event type stay, so an event typed `interrupted` can then belong to a record
-  the history shows as `completed`. A state trigger limited to the state
-  (`to: ~`, as in the [automation example](automations.md)) does not run; one
-  that also reacts to attribute changes does.
+  [read once more](#clean-history) after the dock has finished. The entity keeps
+  showing the record as it was first read, which is what it fired with: its
+  state and attributes do not change and nothing fires again. The
+  [history](websocket.md#roborock_dashboardhistory) holds the final record, so
+  an event typed `interrupted` can belong to a clean the history shows as
+  `completed`.
 - The cleans the robot already listed when the history was first created fire
   nothing, and neither does a record that was in the history before.
 - A clean that finished while Home Assistant or this integration was not running

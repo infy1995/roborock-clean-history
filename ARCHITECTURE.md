@@ -92,18 +92,16 @@ core update. A new clean or a timeline read cancels a record request in flight.
 A request made while the tail still lasts is `early` (`async_fetch_next` and
 `async_ensure` take the flag from the manager). The history notes such a record
 and, once a request is not early and no record is missing, reads it again.
-`_replace` then updates the cache and calls the listeners of
-`add_update_listener` if the record changed; `add_listener` listeners are not
-called.
+`_replace` then updates the cache and calls no listener: the websocket commands
+read the cache, and the "Clean finished" entity keeps what it fired with.
 
 The ids of past cleans come from `record_ids()`, which reads core's clean
 summary and sends nothing. `add_listener` reports added records, with `silent`
 set for those that are not news: the ids listed when the history was created,
 and ids cached before.
 
-The "Clean finished" entity is such a listener (and an update listener, which
-rewrites the attributes of its last event from the cache): it fires nothing for
-silent records and otherwise one event per record, in `begin` order within a
+The "Clean finished" entity is such a listener: it fires nothing for silent
+records and otherwise one event per record, in `begin` order within a
 notification. Notifications themselves come in fetch order, one record each: the
 history requests the ids to be announced first, oldest first, and then the
 silent ones, newest first, skipping an id that waits for its retry. The history

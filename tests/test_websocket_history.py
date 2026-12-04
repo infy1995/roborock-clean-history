@@ -432,11 +432,8 @@ async def test_a_record_is_served_during_the_tail_once_the_task_ended(
     assert vacuum.robot.records == [BASE + 1, BASE]
 
 
-async def test_a_second_read_updates_what_is_served_without_a_new_event(
-    hass: HomeAssistant,
-    vacuum: Vacuum,
-    clock: SimpleNamespace,
-    caplog: pytest.LogCaptureFixture,
+async def test_a_second_read_updates_the_history_and_leaves_the_event_alone(
+    hass: HomeAssistant, vacuum: Vacuum, clock: SimpleNamespace
 ) -> None:
     features = vacuum.manager.coordinator.properties_api.device_features
     features.is_clean_time_line_supported = True
@@ -448,38 +445,24 @@ async def test_a_second_read_updates_what_is_served_without_a_new_event(
     vacuum.robot.timeline["events"].append(event(BASE + 1, 12))
     vacuum.list(first, second)
     vacuum.robot.durations[second] = 100
-    changes = async_capture_events(hass, EVENT_STATE_CHANGED)
+    vacuum.robot.flags[second] = 0
     await vacuum.poll(**DOCKING)  # read early; the event fires
     target = entity_id(hass, "event", DUID, "clean_finished")
     fired = hass.states.get(target)
     assert fired.attributes["duration_s"] == 100
+    changes = async_capture_events(hass, EVENT_STATE_CHANGED)
 
     vacuum.robot.durations[second] = 160
+    vacuum.robot.flags[second] = 1
     clock.now += 200
     await vacuum.poll(**IDLE)
     assert vacuum.robot.records == [first, second, second]
-    state = hass.states.get(target)
-    assert state.state == fired.state  # no new event
-    assert dict(state.attributes) == dict(fired.attributes) | {"duration_s": 160}
-    values = {
-        change.data["new_state"].state
-        for change in changes
-        if change.data["entity_id"] == target
-    }
-    assert values == {fired.state}
-    assert (await vacuum.history())["records"][0]["duration_s"] == 160
+    assert [c for c in changes if c.data["entity_id"] == target] == []
+    assert hass.states.get(target) is fired
+    summary = (await vacuum.history())["records"][0]
+    assert (summary["duration_s"], summary["result"]) == (160, "completed")
     answer = await vacuum.send("record", record_id=second)
     assert answer["result"]["duration_s"] == 160
-    assert (
-        f"Clean finished of ...1234: record {second} read again; "
-        "attributes updated, no event"
-    ) in caplog.text
-
-    # A reload restores the event; its attributes follow the history.
-    entry = vacuum.manager.entry
-    assert await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done(wait_background_tasks=True)
-    assert hass.states.get(target).attributes["duration_s"] == 160
 
 
 async def test_a_second_read_of_another_record_leaves_the_event_alone(
