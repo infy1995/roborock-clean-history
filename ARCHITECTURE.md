@@ -15,7 +15,7 @@ Paths are relative to `custom_components/roborock_dashboard/`.
 | `__init__.py` | Setup and unload. Registers the card and the websocket commands once, attaches a manager to every V1 coordinator of every core Roborock entry (existing and announced later), retries while no core entry is loaded, reloads when a core entry unloads or the options change, and deletes the histories when the integration is removed. |
 | `manager.py` | `VacuumManager`, one per vacuum: follows core's coordinator, detects the start and end of a clean and the dock tail after it, schedules timeline and record requests, including those a user asks for, and holds the `LiveClean` state its listeners receive. |
 | `source.py` | `CleanDataSource`, the protocol for where clean data comes from, and `RawCommandSource`, which implements it with core's properties and command channel. |
-| `history.py` | `CleanHistory`, the stored records of finished cleans of one vacuum: loading, saving, pruning, retries and notifying listeners. `HistoryEntry` gives the summary and the result (completed or interrupted) of a record, which the "Clean finished" event and the websocket share. |
+| `history.py` | `CleanHistory`, the stored records of finished cleans of one vacuum: loading, saving, pruning, retries, second reads of early records and notifying listeners. `HistoryEntry` gives the summary and the result (completed or interrupted) of a record, which the "Clean finished" event and the websocket share. |
 | `entity.py` | `DashboardEntity`, the base of the entities, linked to the vacuum device core registered, and `LiveDashboardEntity` for those following the live clean; adds the entities of each manager once that device exists. |
 | `event.py` | The event entities: "Clean timeline", one event per new timeline step, and "Clean finished", one per clean newly added to the history. |
 | `sensor.py` | The "Last clean event" and "Live timeline events" sensors. |
@@ -89,13 +89,21 @@ tail is over or the history gate is open, no other request of that vacuum is in
 flight and core's last update succeeded. At most one record is requested per
 core update. A new clean or a timeline read cancels a record request in flight.
 
+A request made while the tail still lasts is `early` (`async_fetch_next` and
+`async_ensure` take the flag from the manager). The history notes such a record
+and, once a request is not early and no record is missing, reads it again.
+`_replace` then updates the cache and calls the listeners of
+`add_update_listener` if the record changed; `add_listener` listeners are not
+called.
+
 The ids of past cleans come from `record_ids()`, which reads core's clean
 summary and sends nothing. `add_listener` reports added records, with `silent`
 set for those that are not news: the ids listed when the history was created,
 and ids cached before.
 
-The "Clean finished" entity is such a listener: it fires nothing for silent
-records and otherwise one event per record, in `begin` order within a
+The "Clean finished" entity is such a listener (and an update listener, which
+rewrites the attributes of its last event from the cache): it fires nothing for
+silent records and otherwise one event per record, in `begin` order within a
 notification. Notifications themselves come in fetch order, one record each: the
 history requests the ids to be announced first, oldest first, and then the
 silent ones, newest first, skipping an id that waits for its retry. The history
@@ -120,7 +128,8 @@ not trigger. Nothing is queued: a refused caller asks again.
 - The key holds a hash of the device id (`history_store_key`), because Home
   Assistant names stores in its messages.
 - It holds the records, keyed by the requested id (not by the record's `begin`),
-  and the ids that are never announced as new. The newest records are kept, as
+  the ids that are never announced as new, and the ids to be read again
+  (`reread`; optional, as older files lack it, so the version did not change). The newest records are kept, as
   many as the retention option says.
 - The version is `STORAGE_VERSION`. A store of another version, or one that
   cannot be read, is left untouched and nothing is saved in that run; content

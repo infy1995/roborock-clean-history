@@ -17,6 +17,10 @@ changes bump the minor version.
   the task; if it does not, and on other vacuums, the record is read after the
   dock has finished, as before. The `roborock_dashboard/record` websocket
   command can read a record from that moment too.
+- A record read while the dock was still working is read once more after the
+  dock has finished. If the vacuum then reports different values, the stored
+  record, the websocket commands and the attributes of the last "Clean
+  finished" event are updated. No new event fires and the event type stays.
 
 ## [0.4.0] - 2026-12-03
 

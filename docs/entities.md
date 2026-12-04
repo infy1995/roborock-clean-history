@@ -59,6 +59,14 @@ When it fires:
   few minutes after the clean, later if the dock keeps working.
 - If the next clean starts before the record was read, it is read after that
   next clean, and the two events arrive in the order of the cleans.
+- A record read while the dock was still working is
+  [read once more](#clean-history) after the dock has finished. If it changed,
+  the attributes of the entity follow the new record when it is the one of the
+  last event. This is not a new event: the state (the time of the event) and the
+  event type stay, so an event typed `interrupted` can then belong to a record
+  the history shows as `completed`. A state trigger limited to the state
+  (`to: ~`, as in the [automation example](automations.md)) does not run; one
+  that also reacts to attribute changes does.
 - The cleans the robot already listed when the history was first created fire
   nothing, and neither does a record that was in the history before.
 - A clean that finished while Home Assistant or this integration was not running
@@ -259,6 +267,15 @@ How the history is filled:
 - A client of the [websocket API](websocket.md#roborock_dashboardrecord) can ask
   for a listed record that is not stored yet. It is then read at once, under the
   same conditions and never beside another request.
+- A record asked while reading after a clean had not ended (by the history or
+  by a client) may have been taken before the robot finished it. It is asked once
+  more after the dock work, at the time the record would have been read without
+  the live timeline. Missing records go first, and it counts as one of the
+  requests above. The stored record is replaced without announcing a new clean.
+  If that request fails, the stored record is kept and the request is retried
+  like any other. If a new clean starts first, it waits until that clean is over.
+  It survives a restart, and is dropped if the record is no longer kept or the
+  robot no longer lists it.
 - The first fill therefore takes a while: a robot keeps about 20 cleans, which
   is about 10 to 20 minutes of idle time.
 - A record the robot fails to deliver is asked again after 30 minutes at the
