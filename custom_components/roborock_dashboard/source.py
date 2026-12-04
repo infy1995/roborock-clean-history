@@ -58,6 +58,10 @@ class CleanDataSource(Protocol):
         """
         ...
 
+    def room_names(self) -> dict[int, str]:
+        """Return ``{segment_id: name}`` from the current map; sends nothing."""
+        ...
+
 
 class RawCommandSource:
     """Reads clean data through core's Roborock properties and command channel."""
@@ -122,3 +126,21 @@ class RawCommandSource:
         # on one model only, so a different begin is not treated as an error.
         response = await self._api.command.send(RECORD_COMMAND, [record_id])
         return parse_record_response(response)
+
+    def room_names(self) -> dict[int, str]:
+        """Return ``{segment_id: name}`` from the current map; sends nothing."""
+        try:
+            home = getattr(self._api, "home", None)
+            map_data = getattr(home, "current_map_data", None)
+            rooms = getattr(map_data, "rooms", None)
+            if rooms is None:
+                return {}
+            result: dict[int, str] = {}
+            for room in rooms:
+                segment_id = getattr(room, "segment_id", None)
+                raw_name = getattr(room, "raw_name", None)
+                if type(segment_id) is int and isinstance(raw_name, str) and raw_name:
+                    result[segment_id] = raw_name
+            return result
+        except Exception:
+            return {}

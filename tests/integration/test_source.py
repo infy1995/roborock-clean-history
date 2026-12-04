@@ -326,3 +326,56 @@ async def test_record_with_another_begin_is_returned_as_received() -> None:
 
 async def test_record_contract_for_raw_source() -> None:
     await assert_record_contract(make_record_source)
+
+
+def test_protocol_declares_room_names() -> None:
+    assert callable(CleanDataSource.room_names)
+
+
+def test_room_names_reads_current_map_without_sending() -> None:
+    api, send = make_api([])
+    api.home = SimpleNamespace(
+        current_map_data=SimpleNamespace(
+            rooms=[
+                SimpleNamespace(segment_id=16, raw_name="Kitchen"),
+                SimpleNamespace(segment_id=17, raw_name=""),
+                SimpleNamespace(segment_id=18, raw_name=None),
+                SimpleNamespace(segment_id="bad", raw_name="Hall"),
+                SimpleNamespace(segment_id=19, raw_name="Living room"),
+            ]
+        )
+    )
+    assert RawCommandSource(api).room_names() == {16: "Kitchen", 19: "Living room"}
+    send.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "home_factory",
+    [
+        lambda: None,
+        lambda: SimpleNamespace(current_map_data=None),
+        lambda: SimpleNamespace(current_map_data=SimpleNamespace(rooms=None)),
+        lambda: SimpleNamespace(
+            current_map_data=SimpleNamespace(rooms=123),
+        ),
+    ],
+)
+def test_room_names_missing_or_unreadable_returns_empty(home_factory: Any) -> None:
+    api, send = make_api([])
+    home = home_factory()
+    if home is not None:
+        api.home = home
+    assert RawCommandSource(api).room_names() == {}
+    send.assert_not_awaited()
+
+
+def test_room_names_property_error_returns_empty() -> None:
+    class BrokenHome:
+        @property
+        def current_map_data(self) -> Any:
+            raise RuntimeError("boom")
+
+    api, send = make_api([])
+    api.home = BrokenHome()
+    assert RawCommandSource(api).room_names() == {}
+    send.assert_not_awaited()

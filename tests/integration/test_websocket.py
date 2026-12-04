@@ -43,6 +43,7 @@ KEYS = {
     "duration_s",
     "begin",
     "room_id",
+    "rooms",
     "events",
 }
 
@@ -91,6 +92,7 @@ async def test_live_returns_payload_for_vacuum_entity(
         ],
     )
     manager.live.room_id = 16
+    manager.live.rooms = {16: "Kitchen"}
 
     client = await hass_ws_client(hass)
     await client.send_json_auto_id(
@@ -109,6 +111,7 @@ async def test_live_returns_payload_for_vacuum_entity(
     assert result["duration_s"] == 300
     assert result["begin"] == BASE
     assert result["room_id"] == 16
+    assert result["rooms"] == {"16": "Kitchen"}
     assert [e["time"] for e in result["events"]] == [BASE + 1, BASE + 2]
     assert result["events"][1] == {
         "time": BASE + 2,
@@ -237,6 +240,7 @@ async def test_payload_of_an_empty_clean() -> None:
         "duration_s": None,
         "begin": None,
         "room_id": None,
+        "rooms": {},
         "events": [],
     }
 

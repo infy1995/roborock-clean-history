@@ -71,6 +71,7 @@ def live_payload(live: LiveClean) -> dict[str, Any]:
         "duration_s": live.duration_s,
         "begin": live.timeline.begin,
         "room_id": live.room_id,
+        "rooms": {str(room_id): name for room_id, name in live.rooms.items()},
         "events": [
             {
                 "time": event.time,
