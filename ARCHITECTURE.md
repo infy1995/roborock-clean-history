@@ -78,7 +78,8 @@ started (the robot may still answer with the previous timeline) and is not
 followed by `clean_start` or `clean_resume`. A new clean or end closes it
 again. A read made during the clean never opens it.
 
-The source returns parsed models. The manager keeps them in `LiveClean`
+The source returns parsed models and reads room names from core's current map
+(`room_names()`, sending nothing). The manager keeps them in `LiveClean`
 (`live.py`, which also works out which events are new) and calls its listeners
 with the state and those events. The listeners are the entities and the
 subscriptions of the `roborock_dashboard/subscribe_live` websocket command;
@@ -115,7 +116,10 @@ silent ones, newest first, skipping an id that waits for its retry. The history
 is loaded before the entity is added, and Home Assistant restores the entity's
 last event.
 
-The websocket command `roborock_dashboard/history` only reads the cache.
+The websocket command `roborock_dashboard/history` only reads the cache, and
+`roborock_dashboard/subscribe_history` pushes the same summary list whenever
+`add_change_listener` sees a change in the cached records or `complete` (sharing
+the reload-following logic with `subscribe_live`).
 `roborock_dashboard/record` goes through the manager (`async_get_record`): a
 cached record is answered at once; otherwise the manager checks the conditions
 of the fill (`_record_blocker`, without the limit per update) and calls the

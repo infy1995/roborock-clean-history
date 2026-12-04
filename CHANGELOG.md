@@ -9,6 +9,13 @@ changes bump the minor version.
 
 ## [Unreleased]
 
+### Added
+
+- Websocket API for the upcoming dashboard card: the live payload now includes
+  room names from the current map (`rooms`), and
+  `roborock_dashboard/subscribe_history` pushes clean history updates on every
+  change.
+
 ## [0.4.2] - 2026-12-04
 
 ### Changed
