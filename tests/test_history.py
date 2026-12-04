@@ -17,13 +17,13 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 from roborock import RoborockStateCode
 
 from custom_components.roborock_dashboard import history as history_module
+from custom_components.roborock_dashboard import history_file as history_file_module
 from custom_components.roborock_dashboard import manager as manager_module
+from custom_components.roborock_dashboard import record_retries as record_retries_module
 from custom_components.roborock_dashboard.const import DOMAIN
-from custom_components.roborock_dashboard.history import (
-    CleanHistory,
-    HistoryEntry,
-    history_store_key,
-)
+from custom_components.roborock_dashboard.history import CleanHistory
+from custom_components.roborock_dashboard.history_entry import HistoryEntry
+from custom_components.roborock_dashboard.history_file import history_store_key
 from custom_components.roborock_dashboard.manager import VacuumManager
 from custom_components.roborock_dashboard.parsing import CleanRecordDetail
 from tests.live_helpers import (
@@ -444,7 +444,7 @@ async def test_retry_limit_holds_across_reloads_and_success_clears_it(
     source.failing = set()
     assert await history.async_fetch_next() is not None
     assert source.calls == [BASE, BASE]
-    assert hass.data[history_module.FAILURES][KEY] == {}
+    assert hass.data[record_retries_module.FAILURES][KEY] == {}
     await history.async_stop()
 
 
@@ -559,13 +559,62 @@ async def test_a_store_that_cannot_be_read_is_not_overwritten(
     async def save(self: Any, data: Any) -> None:
         writes.append("save")
 
-    monkeypatch.setattr(history_module.Store, "async_load", failing_load)
-    monkeypatch.setattr(history_module.Store, "async_save", save)
+    monkeypatch.setattr(history_file_module.Store, "async_load", failing_load)
+    monkeypatch.setattr(history_file_module.Store, "async_save", save)
     monkeypatch.setattr(
-        history_module.Store, "async_delay_save", lambda *args: writes.append("delay")
+        history_file_module.Store,
+        "async_delay_save",
+        lambda *args: writes.append("delay"),
     )
     await assert_kept_and_never_written(hass, caplog, freezer)
     assert writes == []
+
+
+async def test_a_store_written_by_0_4_1_loads_and_is_written_back_unchanged(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    """The literal shape of 0.4.1: every record field, ``known`` and ``reread``."""
+    empty = dict.fromkeys(
+        (
+            "end duration area error complete start_type clean_type finish_reason "
+            "dust_collection_status avoid_count wash_count map_flag cleaned_area "
+            "clean_times manual_replenish dirty_replenish task_id extra_time "
+            "sub_source wash_time clean_mop has_omission is_replenish area_ids "
+            "raw_start_type raw_clean_type raw_finish_reason"
+        ).split()
+    )
+    full = empty | {
+        "begin": BASE + 1,
+        "end": BASE + 601,
+        "duration": 600,
+        "area": 12_500_000,
+        "complete": 1,
+        "area_ids": [3, 4],
+    }
+    data = {
+        "records": [
+            {"id": BASE + 1, "record": full},
+            {"id": BASE, "record": empty | {"begin": BASE}},
+        ],
+        "known": [BASE + 1, BASE],
+        "reread": [BASE + 1],
+    }
+    stored = {"key": KEY, "version": 1, "minor_version": 1, "data": data}
+    hass_storage[KEY] = copy.deepcopy(stored)
+    history = await load(hass, FakeRecords(BASE, BASE + 1))
+    assert cached(history) == [BASE + 1, BASE]
+    assert history.complete
+    # The second read of the stored id saves the history.
+    await history.async_fetch_next()
+    await history.async_stop()
+    written = hass_storage[KEY]
+    assert (written["key"], written["version"], written["minor_version"]) == (KEY, 1, 1)
+    assert written["data"]["known"] == data["known"]
+    assert written["data"]["reread"] == []
+    assert written["data"]["records"] == [
+        {"id": BASE + 1, "record": empty | {"begin": BASE + 1}},
+        data["records"][1],
+    ]
 
 
 async def test_unusable_entries_are_dropped_and_the_rest_is_kept(
@@ -659,7 +708,7 @@ async def test_stop_waits_for_a_delayed_write_in_progress(
     source.ids.append(BASE + 1)
     await history.async_fetch_next()  # a new clean, announced
 
-    write = history_module.Store._async_write_data
+    write = history_file_module.Store._async_write_data
     writing, finish = asyncio.Event(), asyncio.Event()
 
     async def slow_write(store: Any, *args: Any) -> None:
@@ -671,7 +720,7 @@ async def test_stop_waits_for_a_delayed_write_in_progress(
         await finish.wait()
         await write(store, *args)
 
-    monkeypatch.setattr(history_module.Store, "_async_write_data", slow_write)
+    monkeypatch.setattr(history_file_module.Store, "_async_write_data", slow_write)
     freezer.tick(timedelta(seconds=60))
     async_fire_time_changed(hass)
     await writing.wait()
@@ -790,7 +839,7 @@ async def test_stop_while_loading_writes_nothing(
     async def slow_load(self: Any) -> None:
         await gate.wait()
 
-    monkeypatch.setattr(history_module.Store, "async_load", slow_load)
+    monkeypatch.setattr(history_file_module.Store, "async_load", slow_load)
     source = FakeRecords(BASE)
     history = CleanHistory(hass, DUID, source, 30)
     loading = hass.async_create_task(history.async_load())
@@ -1148,7 +1197,7 @@ async def test_start_loads_the_cache_and_stop_during_the_load_is_safe(
     async def slow_load(self: Any) -> None:
         await gate.wait()
 
-    monkeypatch.setattr(history_module.Store, "async_load", slow_load)
+    monkeypatch.setattr(history_file_module.Store, "async_load", slow_load)
     manager, core, _ = make_manager(hass, [BASE])
     starting = hass.async_create_task(manager.async_start())
     await asyncio.sleep(0)

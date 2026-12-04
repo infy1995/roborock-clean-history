@@ -20,6 +20,8 @@ changes bump the minor version.
   and basic file checks.
 - For contributors: the tracking of clean activity moved out of the vacuum
   manager into modules of its own; behaviour is unchanged.
+- For contributors: the persistence of the clean history, its retries and its
+  progress messages are modules of their own; the stored files are unchanged.
 
 ## [0.4.1] - 2026-12-04
 

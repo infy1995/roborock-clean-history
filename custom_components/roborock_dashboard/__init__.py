@@ -33,7 +33,7 @@ from .const import (
     SIGNAL_COORDINATOR_ADDED,
     SIGNAL_MANAGER_ADDED,
 )
-from .history import async_delete_history, history_store_key
+from .history_file import async_delete_history, history_store_key
 from .manager import VacuumManager
 from .util import short_id
 from .websocket import async_register_commands

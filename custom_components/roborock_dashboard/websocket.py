@@ -14,7 +14,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import MAX_RETENTION, ROBOROCK_DOMAIN, SIGNAL_MANAGER_ADDED
-from .history import CleanHistory, HistoryEntry
+from .history import CleanHistory
+from .history_entry import HistoryEntry
 from .live import LiveClean
 from .manager import RecordNotListed, VacuumManager, async_get_managers
 

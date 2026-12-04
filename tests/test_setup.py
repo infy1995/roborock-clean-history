@@ -22,11 +22,12 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.roborock_dashboard import CONFIG_SCHEMA
 from custom_components.roborock_dashboard.const import DOMAIN
 from custom_components.roborock_dashboard.entity import async_get_core_device
-from custom_components.roborock_dashboard.history import FAILURES, history_store_key
+from custom_components.roborock_dashboard.history_file import history_store_key
 from custom_components.roborock_dashboard.manager import (
     VacuumManager,
     async_get_managers,
 )
+from custom_components.roborock_dashboard.record_retries import FAILURES
 from tests.live_helpers import ACTIVE, FakeCoordinator, make_properties_api
 
 

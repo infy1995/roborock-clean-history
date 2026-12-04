@@ -18,7 +18,12 @@ Paths are relative to `custom_components/roborock_dashboard/`.
 | `live.py` | `LiveClean`, the state the listeners receive: its fields from the status trait, the current room, and which timeline events are new. |
 | `options.py` | The numbers of the options flow, read with their defaults and limits. |
 | `source.py` | `CleanDataSource`, the protocol for where clean data comes from, and `RawCommandSource`, which implements it with core's properties and command channel. |
-| `history.py` | `CleanHistory`, the stored records of finished cleans of one vacuum: loading, saving, pruning, retries, second reads of early records and notifying listeners. `HistoryEntry` gives the summary and the result (completed or interrupted) of a record, which the "Clean finished" event and the websocket share. |
+| `history.py` | `CleanHistory`, the history of finished cleans of one vacuum: what is requested next, sending one record request, second reads of early records and notifying listeners. |
+| `history_cache.py` | `HistoryCache`, the records, silent ids and second reads held in memory: which ids belong in it, their request order and pruning. |
+| `history_entry.py` | `HistoryEntry`: the summary and the result (completed or interrupted) of a cached record, which the "Clean finished" event and the websocket share. |
+| `history_file.py` | The persistence of a history: the store key, loading with validation, saving and removal of the `Store`. |
+| `record_retries.py` | The failed record requests: the retry delay and limit, and records that wait for the end of the dock work. |
+| `history_progress.py` | The log lines about how far a history is, written on change. |
 | `entity.py` | `DashboardEntity`, the base of the entities, linked to the vacuum device core registered, and `LiveDashboardEntity` for those following the live clean; adds the entities of each manager once that device exists. |
 | `event.py` | The event entities: "Clean timeline", one event per new timeline step, and "Clean finished", one per clean newly added to the history. |
 | `sensor.py` | The "Last clean event" and "Live timeline events" sensors. |
@@ -124,6 +129,8 @@ same events. It is the one request that core's updates do not trigger. Nothing i
 queued: a refused caller asks again.
 
 ## History storage
+
+`history_file.py` reads and writes it.
 
 - One Home Assistant `Store` per vacuum, written atomically and with a short
   delay. When the manager stops, a history that saved anything in this run is
