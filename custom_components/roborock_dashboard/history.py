@@ -37,8 +37,8 @@ class CleanHistory:
     first, so they are announced in the order the cleans happened. The silent
     ones follow, newest first.
 
-    A new record read while the dock was still working ("early") is read once
-    more after that work, when no record is missing.
+    A record is read once. One asked for while the dock is still working
+    ("early") is as final as any other.
     """
 
     def __init__(
@@ -90,12 +90,6 @@ class CleanHistory:
             len(self._cache.records),
             self._file.key,
         )
-        if self._cache.reread:
-            _LOGGER.debug(
-                "History of %s: %d records to be read again after the dock work",
-                short_id(self.duid),
-                len(self._cache.reread),
-            )
         if self._cache.prune():
             self._file.save()
         self.async_observe()
@@ -159,7 +153,6 @@ class CleanHistory:
                 len(self._cache.known),
             )
             self._file.save()
-        self._drop_unlisted()
         self._report()
 
     @callback
@@ -167,23 +160,17 @@ class CleanHistory:
         """Log why pending records are not requested now, when the reason changes.
 
         ``early``: the dock still works, so records that wait for its end anyway
-        (to be read again, or failed early) are left out.
+        (those that failed early) are left out.
         """
-        count = len(self._due_pending(early))
-        again = 0 if early else len(self._rereads())
-        self._progress.waiting(reason, count, again)
+        self._progress.waiting(reason, len(self._due_pending(early)))
 
     @callback
     def async_next_due(self, early: bool = False) -> int | None:
         """Return the id to request now, if any.
 
-        Missing records go first. Records to be read again are due only if not
-        ``early``, that is once the dock work is over. Logs when the only records
-        left are failed ones that are not due yet.
+        Logs when the only records left are failed ones that are not due yet.
         """
         record_id = self._next_missing(early)
-        if record_id is None and not early:
-            record_id = next((i for i in self._rereads() if not self._blocked(i)), None)
         if record_id is None:
             self.async_note_wait("waiting for retry", early)
         return record_id
@@ -191,8 +178,9 @@ class CleanHistory:
     async def async_fetch_next(self, early: bool = False) -> CleanRecordDetail | None:
         """Fetch the next due record, with at most one request.
 
-        ``early``: the dock still works, so a record fetched now is read again
-        later. Does nothing while another request of this history is in flight.
+        ``early``: the dock still works, so a failure now is not counted and the
+        record waits for its end. Does nothing while another request of this
+        history is in flight.
         """
         if not self._ready:
             return None
@@ -281,20 +269,6 @@ class CleanHistory:
     def _next_missing(self, early: bool) -> int | None:
         return next((i for i in self._due_pending(early) if not self._blocked(i)), None)
 
-    def _rereads(self) -> list[int]:
-        """Return the ids that can be read again, oldest first."""
-        if not self._cache.reread:
-            return []
-        return self._cache.rereads(self._listed())
-
-    def _drop_unlisted(self) -> None:
-        """Forget second reads of records the robot no longer lists."""
-        # An empty list may only mean that core has not read it.
-        if not self._cache.reread or not (listed := self._listed()):
-            return
-        if self._cache.drop_unlisted(listed):
-            self._file.save()
-
     def _report(self) -> None:
         """Log changes of the number of missing records and the end of a fill."""
         if not (listed := self._listed()) or self._cache.known is None:
@@ -313,14 +287,8 @@ class CleanHistory:
         self._progress.request_sent()
         if not early:
             self._retries.end_early_wait(record_id)
-        # A cached record is only ever asked for to read it again.
-        again = record_id in self._cache.records
         _LOGGER.debug(
-            "History of %s: reading record %s again after the dock work"
-            if again
-            else "History of %s: fetching record %s",
-            short_id(self.duid),
-            record_id,
+            "History of %s: fetching record %s", short_id(self.duid), record_id
         )
         request = self.hass.async_create_background_task(
             self.source.record(record_id),
@@ -353,20 +321,11 @@ class CleanHistory:
                 self._retries.note_early_failure(record_id, error)
             else:
                 self._retries.note_failure(record_id, error, time.monotonic())
-            if again:
-                _LOGGER.debug(
-                    "History of %s: the cached record %s is kept",
-                    short_id(self.duid),
-                    record_id,
-                )
             self._report()
             return None
         record = request.result()
         self._retries.succeeded(record_id)
-        if again:
-            self._replace(record_id, record)
-        else:
-            self._add(record_id, record, early)
+        self._add(record_id, record)
         self._report()
         return record
 
@@ -377,8 +336,8 @@ class CleanHistory:
             record_id,
         )
 
-    def _add(self, record_id: int, record: CleanRecordDetail, early: bool) -> None:
-        silent = self._cache.add(record_id, record, early)
+    def _add(self, record_id: int, record: CleanRecordDetail) -> None:
+        silent = self._cache.add(record_id, record)
         self._file.save()
         # An old record fetched on demand may not fit in the cache.
         if record_id not in self._cache.records:
@@ -396,20 +355,6 @@ class CleanHistory:
             len(self._cache.records),
         )
         self._notify((HistoryEntry(record_id, record),), silent)
-
-    def _replace(self, record_id: int, record: CleanRecordDetail) -> None:
-        """Take the second read of a cached record.
-
-        It is not news, so no listener is told: the cache just holds it.
-        """
-        changed = self._cache.replace(record_id, record)
-        self._file.save()
-        _LOGGER.debug(
-            "History of %s: record %s read again, %s",
-            short_id(self.duid),
-            record_id,
-            "updated" if changed else "unchanged",
-        )
 
     def _notify(self, new: tuple[HistoryEntry, ...], silent: bool) -> None:
         for listener in tuple(self._listeners):

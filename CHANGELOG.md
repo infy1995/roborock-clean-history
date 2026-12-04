@@ -11,6 +11,9 @@ changes bump the minor version.
 
 ### Changed
 
+- A finished clean is recorded once, when the vacuum reports its end. The
+  record is no longer read a second time after the dock has finished, so the
+  history keeps what the "Clean finished" event showed.
 - For contributors: the WSL test script runs the tests from a copy on the Linux
   disk, which is several times faster.
 - For contributors: more lint rules are checked.
