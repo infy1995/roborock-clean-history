@@ -13,6 +13,7 @@ changes bump the minor version.
 
 - For contributors: the WSL test script runs the tests from a copy on the Linux
   disk, which is several times faster.
+- For contributors: more lint rules are checked.
 
 ## [0.4.1] - 2026-12-04
 

@@ -30,6 +30,7 @@ goes into this file.
 
 ## Code
 
+- Fix what ruff reports; a `noqa` or a new ignored rule needs a written reason.
 - `parsing/` is shaped like a module of `python-roborock`: it imports nothing
   from Home Assistant, follows the library's naming and types, and never logs or
   echoes payloads.

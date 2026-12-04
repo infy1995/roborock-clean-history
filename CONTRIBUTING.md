@@ -57,6 +57,9 @@ User documentation lives in `docs/` (the README is the short page shown in
 HACS and the Marketplace); a pull request that changes behavior updates the
 matching page there, and `tests/test_docs.py` checks the links.
 
+Ruff's rule set is in `pyproject.toml`. Fix what it reports; a `noqa` needs a
+reason on the same line.
+
 CI (`.github/workflows`) runs ruff, the Python tests and the card checks. The
 hassfest and HACS validation workflows run only on GitHub; they cannot be run
 locally.
