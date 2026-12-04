@@ -434,7 +434,7 @@ async def test_a_record_is_served_during_the_tail_once_the_task_ended(
     assert vacuum.robot.records == [BASE + 1, BASE]
 
 
-async def test_a_second_read_updates_the_history_and_leaves_the_event_alone(
+async def test_a_record_read_during_the_dock_work_is_final(
     hass: HomeAssistant, vacuum: Vacuum, clock: SimpleNamespace
 ) -> None:
     features = vacuum.manager.coordinator.properties_api.device_features
@@ -454,34 +454,17 @@ async def test_a_second_read_updates_the_history_and_leaves_the_event_alone(
     assert fired.attributes["duration_s"] == 100
     changes = async_capture_events(hass, EVENT_STATE_CHANGED)
 
-    vacuum.robot.durations[second] = 160
-    vacuum.robot.flags[second] = 1
+    vacuum.robot.durations[second] = 160  # whatever the robot says later
     clock.now += 200
     await vacuum.poll(**IDLE)
-    assert vacuum.robot.records == [first, second, second]
+    await vacuum.poll()
+    assert vacuum.robot.records == [first, second]
     assert [c for c in changes if c.data["entity_id"] == target] == []
     assert hass.states.get(target) is fired
     summary = (await vacuum.history())["records"][0]
-    assert (summary["duration_s"], summary["result"]) == (160, "completed")
+    assert summary["duration_s"] == 100
     answer = await vacuum.send("record", record_id=second)
-    assert answer["result"]["duration_s"] == 160
-
-
-async def test_an_old_record_asked_during_the_dock_work_is_not_read_again(
-    vacuum: Vacuum, clock: SimpleNamespace
-) -> None:
-    features = vacuum.manager.coordinator.properties_api.device_features
-    features.is_clean_time_line_supported = True
-    await vacuum.poll(**ACTIVE)
-    vacuum.robot.timeline = page(0, 1)
-    vacuum.robot.timeline["events"].append(event(BASE + 1, 12))
-    await vacuum.poll(**DOCKING)  # the task ended; nothing is listed yet
-    vacuum.list(BASE)  # the first list a history sees is old news
-    assert (await vacuum.send("record", record_id=BASE))["success"]
-    clock.now += 1000
-    await vacuum.poll(**IDLE)
-    await vacuum.poll()
-    assert vacuum.robot.records == [BASE]
+    assert answer["result"]["duration_s"] == 100
 
 
 async def test_no_request_after_a_failed_core_update(
