@@ -79,9 +79,9 @@ followed by `clean_start` or `clean_resume`. A new clean or end closes it
 again. A read made during the clean never opens it.
 
 The source returns parsed models. The manager keeps them in `LiveClean`
-(`live.py`, which also works out which events are new) and calls its listeners with the state and those
-events. The listeners are the entities and the subscriptions of the
-`roborock_dashboard/subscribe_live` websocket command;
+(`live.py`, which also works out which events are new) and calls its listeners
+with the state and those events. The listeners are the entities and the
+subscriptions of the `roborock_dashboard/subscribe_live` websocket command;
 `roborock_dashboard/live` reads the current `LiveClean` once.
 
 Reads go directly through core's library (`properties_api.command.send`, which
