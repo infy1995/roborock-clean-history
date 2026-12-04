@@ -13,9 +13,17 @@ Paths are relative to `custom_components/roborock_dashboard/`.
 | Module | What it does |
 | --- | --- |
 | `__init__.py` | Setup and unload. Registers the card and the websocket commands once, attaches a manager to every V1 coordinator of every core Roborock entry (existing and announced later), retries while no core entry is loaded, reloads when a core entry unloads or the options change, and deletes the histories when the integration is removed. |
-| `manager.py` | `VacuumManager`, one per vacuum: follows core's coordinator, detects the start and end of a clean and the dock tail after it, schedules timeline and record requests, including those a user asks for, and holds the `LiveClean` state its listeners receive. |
+| `manager.py` | `VacuumManager`, one per vacuum: follows core's coordinator, schedules timeline and record requests, including those a user asks for, and notifies its listeners of the live state. |
+| `activity.py` | Clean activity from core's status trait: `is_clean_active`, and `CleanActivity` with the start and end of a clean, the dock tail and the history gate. It sends nothing and does not log. |
+| `live.py` | `LiveClean`, the state the listeners receive: its fields from the status trait, the current room, and which timeline events are new. |
+| `options.py` | The numbers of the options flow, read with their defaults and limits. |
 | `source.py` | `CleanDataSource`, the protocol for where clean data comes from, and `RawCommandSource`, which implements it with core's properties and command channel. |
-| `history.py` | `CleanHistory`, the stored records of finished cleans of one vacuum: loading, saving, pruning, retries, second reads of early records and notifying listeners. `HistoryEntry` gives the summary and the result (completed or interrupted) of a record, which the "Clean finished" event and the websocket share. |
+| `history.py` | `CleanHistory`, the history of finished cleans of one vacuum: what is requested next, sending one record request, second reads of early records and notifying listeners. |
+| `history_cache.py` | `HistoryCache`, the records, silent ids and second reads held in memory: which ids belong in it, their request order and pruning. |
+| `history_entry.py` | `HistoryEntry`: the summary and the result (completed or interrupted) of a cached record, which the "Clean finished" event and the websocket share. |
+| `history_file.py` | The persistence of a history: the store key, loading with validation, saving and removal of the `Store`. |
+| `record_retries.py` | The failed record requests: the retry delay and limit, and records that wait for the end of the dock work. |
+| `history_progress.py` | The log lines about how far a history is, written on change. |
 | `entity.py` | `DashboardEntity`, the base of the entities, linked to the vacuum device core registered, and `LiveDashboardEntity` for those following the live clean; adds the entities of each manager once that device exists. |
 | `event.py` | The event entities: "Clean timeline", one event per new timeline step, and "Clean finished", one per clean newly added to the history. |
 | `sensor.py` | The "Last clean event" and "Live timeline events" sensors. |
@@ -70,10 +78,10 @@ started (the robot may still answer with the previous timeline) and is not
 followed by `clean_start` or `clean_resume`. A new clean or end closes it
 again. A read made during the clean never opens it.
 
-The source returns parsed models. The manager keeps them in `LiveClean`, works
-out which events are new and calls its listeners with the state and those
-events. The listeners are the entities and the subscriptions of the
-`roborock_dashboard/subscribe_live` websocket command;
+The source returns parsed models. The manager keeps them in `LiveClean`
+(`live.py`, which also works out which events are new) and calls its listeners
+with the state and those events. The listeners are the entities and the
+subscriptions of the `roborock_dashboard/subscribe_live` websocket command;
 `roborock_dashboard/live` reads the current `LiveClean` once.
 
 Reads go directly through core's library (`properties_api.command.send`, which
@@ -122,6 +130,8 @@ queued: a refused caller asks again.
 
 ## History storage
 
+`history_file.py` reads and writes it.
+
 - One Home Assistant `Store` per vacuum, written atomically and with a short
   delay. When the manager stops, a history that saved anything in this run is
   written once more with `async_save`: a delayed write may still be running, and
@@ -147,8 +157,9 @@ Clean data (the live timeline, record ids, records and what the robot supports)
 reaches the manager and the history only through `CleanDataSource`:
 `supports_live`, `supports_history`, `live_timeline`, `record_ids` and
 `record`. The seam does not cover the rest: `manager.py` reads core's status
-trait and the coordinator's `last_update_success` itself, subscribes to the
-coordinator for its updates, and creates the `RawCommandSource`.
+trait (through `activity.py` and `live.py`) and the coordinator's
+`last_update_success` itself, subscribes to the coordinator for its updates,
+and creates the `RawCommandSource`.
 
 When `python-roborock` offers traits for clean data, a source built on them
 replaces `RawCommandSource` where the manager creates it; status and update

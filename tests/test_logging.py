@@ -14,7 +14,7 @@ from roborock.exceptions import RoborockException
 import custom_components.roborock_dashboard.card as card_module
 from custom_components.roborock_dashboard.card import async_register_card
 from custom_components.roborock_dashboard.const import CARD_URL, DOMAIN
-from custom_components.roborock_dashboard.history import history_store_key
+from custom_components.roborock_dashboard.history_file import history_store_key
 from custom_components.roborock_dashboard.util import short_id
 from tests.live_helpers import ACTIVE
 from tests.timeline_helpers import page

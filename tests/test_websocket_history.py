@@ -17,7 +17,7 @@ from roborock.exceptions import RoborockException
 from custom_components.roborock_dashboard import history as history_module
 from custom_components.roborock_dashboard import manager as manager_module
 from custom_components.roborock_dashboard.const import DOMAIN
-from custom_components.roborock_dashboard.history import history_store_key
+from custom_components.roborock_dashboard.history_file import history_store_key
 from tests.entity_helpers import entity_id, manager_of
 from tests.live_helpers import ACTIVE, IDLE
 from tests.test_websocket import _setup

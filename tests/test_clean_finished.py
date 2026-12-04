@@ -16,7 +16,7 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import async_capture_events, async_mock_service
 from roborock import RoborockCleanType, RoborockFinishReason, RoborockStartType
 
-from custom_components.roborock_dashboard.history import HistoryEntry
+from custom_components.roborock_dashboard.history_entry import HistoryEntry
 from custom_components.roborock_dashboard.parsing import (
     CleanRecordDetail,
     CleanTimelineEventType,

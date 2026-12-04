@@ -14,7 +14,8 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import DashboardConfigEntry
 from .const import DOMAIN, ROBOROCK_DOMAIN, SIGNAL_MANAGER_ADDED
-from .manager import LiveClean, VacuumManager
+from .live import LiveClean
+from .manager import VacuumManager
 from .parsing import CleanTimelineEvent
 from .util import short_id
 

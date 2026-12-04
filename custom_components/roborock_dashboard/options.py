@@ -1,0 +1,51 @@
+"""The numbers of the options flow, as the integration reads them."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from .const import (
+    CONF_LIVE_INTERVAL,
+    CONF_RETENTION,
+    DEFAULT_LIVE_INTERVAL,
+    DEFAULT_RETENTION,
+    MAX_LIVE_INTERVAL,
+    MAX_RETENTION,
+    MIN_LIVE_INTERVAL,
+    MIN_RETENTION,
+)
+
+
+def live_interval(options: Mapping[str, Any]) -> int:
+    """Minimum seconds between live timeline requests."""
+    return _int_option(
+        options,
+        CONF_LIVE_INTERVAL,
+        DEFAULT_LIVE_INTERVAL,
+        MIN_LIVE_INTERVAL,
+        MAX_LIVE_INTERVAL,
+    )
+
+
+def retention(options: Mapping[str, Any]) -> int:
+    """Number of past cleans the history keeps."""
+    return _int_option(
+        options, CONF_RETENTION, DEFAULT_RETENTION, MIN_RETENTION, MAX_RETENTION
+    )
+
+
+def _int_option(
+    options: Mapping[str, Any], key: str, default: int, minimum: int, maximum: int
+) -> int:
+    """Read a number option.
+
+    The number selector stores floats, so the option is cast to ``int``; a
+    missing or unusable value falls back to the default, and the result is kept
+    within the range the options form offers.
+    """
+    try:
+        value = int(options.get(key, default))
+    except (TypeError, ValueError, OverflowError):
+        value = default
+    return max(minimum, min(maximum, value))

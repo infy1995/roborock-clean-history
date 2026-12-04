@@ -11,14 +11,14 @@ from roborock import RoborockInCleaning, RoborockStateCode
 from roborock.exceptions import RoborockException
 
 from custom_components.roborock_dashboard import manager as manager_module
-from custom_components.roborock_dashboard.const import DOMAIN
-from custom_components.roborock_dashboard.manager import (
-    LiveClean,
-    VacuumManager,
-    _room_id,
+from custom_components.roborock_dashboard.activity import (
     is_clean_active,
     is_dock_busy,
 )
+from custom_components.roborock_dashboard.const import DOMAIN
+from custom_components.roborock_dashboard.live import LiveClean
+from custom_components.roborock_dashboard.live import current_room as _room_id
+from custom_components.roborock_dashboard.manager import VacuumManager
 from custom_components.roborock_dashboard.parsing import (
     CleanTimeline,
     CleanTimelineEventType,

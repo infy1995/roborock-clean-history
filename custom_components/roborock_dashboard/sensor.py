@@ -18,7 +18,8 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import DashboardConfigEntry
 from .entity import LiveDashboardEntity, async_add_manager_entities
 from .event import EVENT_TYPES
-from .manager import LiveClean, VacuumManager
+from .live import LiveClean
+from .manager import VacuumManager
 from .parsing import CleanTimelineEvent
 
 type Snapshot = tuple[Any, dict[str, Any]]

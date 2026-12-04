@@ -1,0 +1,84 @@
+"""The live state of a clean: what listeners receive and which events are new."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from .activity import is_clean_active, read_attr
+from .parsing import CleanTimeline, CleanTimelineEvent, CleanTimelineEventType
+
+
+@dataclass
+class LiveClean:
+    """What is known about the clean in progress (or the last one)."""
+
+    active: bool = False
+    supports_live: bool = False
+    timeline: CleanTimeline = field(default_factory=lambda: CleanTimeline(None, []))
+    last_event: CleanTimelineEvent | None = None
+    state: str | None = None
+    battery: int | None = None
+    area_m2: float | None = None
+    duration_s: int | None = None
+    room_id: int | None = None
+
+
+def status_fields(status: Any) -> dict[str, Any]:
+    """Read the fields of ``LiveClean`` that come from core's status trait."""
+    name = read_attr(read_attr(status, "state"), "name")
+    battery = read_attr(status, "battery")
+    area = read_attr(status, "clean_area")
+    duration = read_attr(status, "clean_time")
+    return {
+        "active": is_clean_active(status),
+        "state": name if isinstance(name, str) else None,
+        "battery": battery if isinstance(battery, int) else None,
+        # Core reports the area in mm2.
+        "area_m2": (
+            round(area / 1_000_000, 1) if isinstance(area, int | float) else None
+        ),
+        "duration_s": duration if isinstance(duration, int) else None,
+    }
+
+
+def current_room(timeline: CleanTimeline) -> int | None:
+    """Return the room being cleaned: entered or started and not yet ended."""
+    room: int | None = None
+    for event in timeline.events:
+        if event.event_type in (
+            CleanTimelineEventType.segment_enter,
+            CleanTimelineEventType.segment_clean_start,
+        ):
+            room = event.segment_id
+        elif (
+            event.event_type is CleanTimelineEventType.segment_clean_end
+            and event.segment_id == room
+        ):
+            room = None
+    return room
+
+
+class HandledEvents:
+    """Which events of the live timeline were handled already."""
+
+    def __init__(self) -> None:
+        # The clean whose events were handled and how many of them. Kept when
+        # ``LiveClean.timeline`` is cleared, as the robot may answer with it again.
+        self.seen: tuple[int | None, int] = (None, 0)
+        # Events found when the manager starts mid-clean are not fired.
+        self.baseline_pending = False
+
+    def take_new(self, timeline: CleanTimeline) -> tuple[CleanTimelineEvent, ...]:
+        """Return the events not handled yet and remember them as handled."""
+        begin, count = self.seen
+        if timeline.begin != begin or len(timeline.events) < count:
+            # A new clean, or a list that was rebuilt shorter: all of it is new.
+            count = 0
+        if self.baseline_pending:
+            self.baseline_pending = False
+            count = len(timeline.events)
+        # An empty answer names no clean: keep what is known about the last one.
+        if timeline.begin is not None:
+            self.seen = (timeline.begin, len(timeline.events))
+        return tuple(timeline.events[count:])
