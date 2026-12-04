@@ -277,6 +277,9 @@ How the history is filled:
   robot no longer lists it.
 - The first fill therefore takes a while: a robot keeps about 20 cleans, which
   is about 10 to 20 minutes of idle time.
+- A request that fails while reading after a clean has not ended is not
+  counted. That record is not asked again until the dock work is over, and then
+  without waiting.
 - A record the robot fails to deliver is asked again after 30 minutes at the
   earliest, at most three more times until Home Assistant restarts.
 - The history tells cleans that are new from those that are not. The ones the

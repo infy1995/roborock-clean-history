@@ -151,6 +151,8 @@ class CleanHistory:
         self._known: set[int] | None = None
         # Cached records that were read early and are to be read again.
         self._reread: set[int] = set()
+        # Records whose early request failed: not asked early again.
+        self._early_failed: set[int] = set()
         self._failures = hass.data.setdefault(FAILURES, {}).setdefault(
             self._store.key, {}
         )
@@ -334,10 +336,10 @@ class CleanHistory:
     def async_note_wait(self, reason: str, early: bool = False) -> None:
         """Log why pending records are not requested now, when the reason changes.
 
-        ``early``: the dock still works, so records to be read again are not due
-        anyway and are left out.
+        ``early``: the dock still works, so records that wait for its end anyway
+        (to be read again, or failed early) are left out.
         """
-        count = len(self._pending())
+        count = len(self._due_pending(early))
         again = 0 if early else len(self._rereads())
         waiting = None
         if count:
@@ -360,7 +362,7 @@ class CleanHistory:
         ``early``, that is once the dock work is over. Logs when the only records
         left are failed ones that are not due yet.
         """
-        record_id = self._next_missing()
+        record_id = self._next_missing(early)
         if record_id is None and not early:
             record_id = next((i for i in self._rereads() if not self._blocked(i)), None)
         if record_id is None:
@@ -404,6 +406,8 @@ class CleanHistory:
             refusal = "not listed by the robot"
         elif self._given_up(record_id):
             refusal = "given up"
+        elif early and record_id in self._early_failed:
+            refusal = "waiting for the end of the dock work"
         elif self._blocked(record_id):
             refusal = "waiting for retry"
         else:
@@ -478,8 +482,15 @@ class CleanHistory:
         news = [i for i in reversed(missing) if i not in known]
         return news + [i for i in missing if i in known]
 
-    def _next_missing(self) -> int | None:
-        return next((i for i in self._pending() if not self._blocked(i)), None)
+    def _due_pending(self, early: bool) -> list[int]:
+        """Return the pending ids that may be asked at this stage."""
+        pending = self._pending()
+        if early:
+            return [i for i in pending if i not in self._early_failed]
+        return pending
+
+    def _next_missing(self, early: bool) -> int | None:
+        return next((i for i in self._due_pending(early) if not self._blocked(i)), None)
 
     def _rereads(self) -> list[int]:
         """Return the ids that can be read again, oldest first.
@@ -556,6 +567,8 @@ class CleanHistory:
     async def _fetch(self, record_id: int, early: bool) -> CleanRecordDetail | None:
         """Send one record request; the caller holds the lock."""
         self._logged_wait = None
+        if not early:
+            self._early_failed.discard(record_id)
         # A cached record is only ever asked for to read it again.
         again = record_id in self._records
         _LOGGER.debug(
@@ -592,7 +605,10 @@ class CleanHistory:
             )
             return None
         if error is not None:
-            self._note_failure(record_id, error)
+            if early:
+                self._note_early_failure(record_id, error)
+            else:
+                self._note_failure(record_id, error)
             if again:
                 _LOGGER.debug(
                     "History of %s: the cached record %s is kept",
@@ -615,6 +631,20 @@ class CleanHistory:
             "History of %s: record %s request abandoned",
             short_id(self.duid),
             record_id,
+        )
+
+    def _note_early_failure(self, record_id: int, error: BaseException) -> None:
+        """Leave a record that failed while the dock works until it is done.
+
+        The robot may just not have it ready, so no attempt is counted.
+        """
+        self._early_failed.add(record_id)
+        _LOGGER.debug(
+            "History of %s: record %s failed while the dock works (%s); it is asked "
+            "again after the dock work and no attempt is counted",
+            short_id(self.duid),
+            record_id,
+            type(error).__name__,
         )
 
     def _note_failure(self, record_id: int, error: BaseException) -> None:

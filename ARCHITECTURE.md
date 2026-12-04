@@ -90,7 +90,8 @@ flight and core's last update succeeded. At most one record is requested per
 core update. A new clean or a timeline read cancels a record request in flight.
 
 A request made while the tail still lasts is `early` (`async_fetch_next` and
-`async_ensure` take the flag from the manager). The history notes such a record
+`async_ensure` take the flag from the manager). A failed early request counts no
+attempt; its id is not asked early again. The history notes an early record
 and, once a request is not early and no record is missing, reads it again.
 `_replace` then updates the cache and calls no listener: the websocket commands
 read the cache, and the "Clean finished" entity keeps what it fired with.

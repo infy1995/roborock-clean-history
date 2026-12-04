@@ -47,6 +47,7 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `History of ...ABCD: record <id> fetched (silent), 20 cached` | The record was added; `new` instead of `silent` marks a new clean. |
 | `History of ...ABCD: 3 records pending, fetch waits: <reason>` | No request for now: `clean active`, `dock tail`, `timeline request in flight`, `record request in flight`, `last core update failed`, `one record request per core update` or `waiting for retry`. Logged when the reason changes. |
 | `History of ...ABCD: record <id> failed (attempt 1 of 4): <error type>` | A record request failed. |
+| `History of ...ABCD: record <id> failed while the dock works (<error type>); it is asked again after the dock work and no attempt is counted` | An early request failed. |
 | `History of ...ABCD: record <id> will be asked again in 30 minutes at the earliest` | The failed record is retried later. |
 | `History of ...ABCD: giving up on record <id> after 4 attempts until Home Assistant restarts` | The record is not requested again in this run. |
 | `Abandoning the record request of ...ABCD: <reason>`, `History of ...ABCD: record <id> request abandoned` | A request was dropped (`new clean`, `timeline read` or `stop`); it does not count as a failure. |
@@ -54,7 +55,7 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `Record <id> of ...ABCD served from the history`, `Record <id> of ...ABCD asked on demand` | A [websocket](websocket.md#roborock_dashboardrecord) request for a record was answered from the history, or is read from the robot. |
 | `Record <id> of ...ABCD not listed by the robot` | A record asked for is neither stored nor in the robot's list. |
 | `Record <id> of ...ABCD not requested: <reason>` | A record asked for was not requested now: `clean active`, `dock tail`, `timeline request in flight`, `record request in flight`, `last core update failed` or `stopping`. |
-| `History of ...ABCD: record <id> not requested: <reason>` | The history refused a record asked for on demand: `history not ready`, `record request in flight`, `not listed by the robot`, `given up` or `waiting for retry`. |
+| `History of ...ABCD: record <id> not requested: <reason>` | The history refused a record asked for on demand: `history not ready`, `record request in flight`, `not listed by the robot`, `given up`, `waiting for retry` or `waiting for the end of the dock work`. |
 | `History of ...ABCD: record <id> is older than the retention; not kept` | An old record asked for on demand is not stored. |
 | `History of ...ABCD: first fill finished, 20 cached` | No record of the silent backlog is left to fetch. |
 | `History of ...ABCD: 2 records beyond the retention of 30 pruned` | The oldest records were dropped from the history. |

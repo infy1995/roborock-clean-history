@@ -1640,3 +1640,31 @@ async def test_an_early_record_beyond_the_retention_is_not_pending(
     assert await history.async_ensure(BASE + 1, early=True) is not None
     await history.async_stop()
     assert pending_again(hass_storage) == []
+
+
+async def test_a_failed_early_request_waits_for_the_dock_and_costs_nothing(
+    hass: HomeAssistant, clock: SimpleNamespace, caplog: pytest.LogCaptureFixture
+) -> None:
+    source = FakeRecords(BASE, BASE + 1)
+    source.failing = {BASE + 1}
+    history = await load(hass, source)
+    assert await history.async_fetch_next(early=True) is None
+    assert f"record {BASE + 1} failed while the dock works (TimeoutError)" in (
+        caplog.text
+    )
+    # Not asked again while the dock works, by the fill or a client; others are.
+    assert await history.async_fetch_next(early=True) is not None
+    assert await history.async_fetch_next(early=True) is None
+    assert await history.async_ensure(BASE + 1, early=True) is None
+    assert f"record {BASE + 1} not requested: waiting for the end of the dock" in (
+        caplog.text
+    )
+    assert source.calls == [BASE + 1, BASE]
+    # After the dock work it is asked at once, with all its attempts left.
+    source.calls.clear()
+    for _ in range(6):
+        await history.async_fetch_next()
+        clock.now += 1800
+    assert source.calls.count(BASE + 1) == 4
+    assert "attempt 1 of 4" in caplog.text
+    await history.async_stop()

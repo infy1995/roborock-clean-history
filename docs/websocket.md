@@ -141,7 +141,8 @@ The command answers `unavailable` without a request while:
 - the integration is starting or stopping.
 
 It answers `unavailable` too when the request fails, which counts as one of
-those attempts, or is abandoned because a clean starts, the timeline is read or
+those attempts (except while the dock still works: such a record then stays
+`unavailable` until that work is over), or is abandoned because a clean starts, the timeline is read or
 the integration stops. Requests are not queued, so ask again later.
 
 ## Errors

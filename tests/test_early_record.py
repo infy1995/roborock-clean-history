@@ -673,3 +673,22 @@ async def test_a_record_asked_by_a_client_during_the_dock_work_is_read_again(
     assert await setup.manager.async_get_record(NEW) is not None
     await setup.settle()
     assert await setup.poll(IDLE, seconds=OVER) == ["timeline", f"record {NEW}"]
+
+
+async def test_a_record_that_fails_during_the_dock_work_is_read_right_after_it(
+    setup: Setup, caplog: pytest.LogCaptureFixture
+) -> None:
+    await setup.poll(ACTIVE)
+    setup.source.current = timeline(START, END)
+    setup.source.ids = [SEED, NEW]
+    setup.source.failing = {NEW}
+    assert await setup.poll(RETURNING) == ["timeline", f"record {NEW}"]
+    setup.source.failing = set()
+    caplog.clear()
+    for _ in range(3):
+        assert await setup.poll(DOCKING) == ["timeline"]
+    assert lines(caplog, "History of ...1234: 1 records pending") == []
+    assert await setup.poll(IDLE, seconds=OVER) == ["timeline", f"record {NEW}"]
+    assert setup.manager.history.get(NEW) is not None
+    # It was read after the dock work, so once is enough.
+    assert await setup.poll(IDLE) == []
