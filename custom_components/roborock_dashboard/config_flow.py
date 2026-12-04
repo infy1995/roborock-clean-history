@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import voluptuous as vol
+import probatio
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -79,13 +79,13 @@ class DashboardOptionsFlow(OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(data=user_input)
         options = self.config_entry.options
-        schema = vol.Schema(
+        schema = probatio.Schema(
             {
-                vol.Required(
+                probatio.Required(
                     CONF_RETENTION,
                     default=options.get(CONF_RETENTION, DEFAULT_RETENTION),
                 ): _number(MIN_RETENTION, MAX_RETENTION, "cleans"),
-                vol.Required(
+                probatio.Required(
                     CONF_LIVE_INTERVAL,
                     default=options.get(CONF_LIVE_INTERVAL, DEFAULT_LIVE_INTERVAL),
                 ): _number(5, 120, "s"),

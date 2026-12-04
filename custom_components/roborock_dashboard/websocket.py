@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import voluptuous as vol
+import probatio
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
@@ -117,7 +117,10 @@ def _require_manager(
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): COMMAND_LIVE, vol.Required("entity_id"): cv.entity_id}
+    {
+        probatio.Required("type"): COMMAND_LIVE,
+        probatio.Required("entity_id"): cv.entity_id,
+    }
 )
 @websocket_api.async_response
 async def ws_live(
@@ -133,8 +136,8 @@ async def ws_live(
 
 @websocket_api.websocket_command(
     {
-        vol.Required("type"): COMMAND_SUBSCRIBE_LIVE,
-        vol.Required("entity_id"): cv.entity_id,
+        probatio.Required("type"): COMMAND_SUBSCRIBE_LIVE,
+        probatio.Required("entity_id"): cv.entity_id,
     }
 )
 @websocket_api.async_response
@@ -186,10 +189,10 @@ async def ws_subscribe_live(
 
 @websocket_api.websocket_command(
     {
-        vol.Required("type"): COMMAND_HISTORY,
-        vol.Required("entity_id"): cv.entity_id,
-        vol.Optional("limit", default=DEFAULT_HISTORY_LIMIT): vol.All(
-            int, vol.Range(min=1, max=MAX_RETENTION)
+        probatio.Required("type"): COMMAND_HISTORY,
+        probatio.Required("entity_id"): cv.entity_id,
+        probatio.Optional("limit", default=DEFAULT_HISTORY_LIMIT): probatio.All(
+            int, probatio.Range(min=1, max=MAX_RETENTION)
         ),
     }
 )
@@ -209,9 +212,9 @@ async def ws_history(
 
 @websocket_api.websocket_command(
     {
-        vol.Required("type"): COMMAND_RECORD,
-        vol.Required("entity_id"): cv.entity_id,
-        vol.Required("record_id"): int,
+        probatio.Required("type"): COMMAND_RECORD,
+        probatio.Required("entity_id"): cv.entity_id,
+        probatio.Required("record_id"): int,
     }
 )
 @websocket_api.async_response

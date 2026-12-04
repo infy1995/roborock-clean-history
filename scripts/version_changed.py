@@ -63,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     after_json = git_show(args.after)
-    if manifest_version(after_json) is None:
+    if after_json is None or manifest_version(after_json) is None:
         print(f"No usable manifest version at {args.after}", file=sys.stderr)
         return 1
     version = version_changed(git_show(args.before), after_json)

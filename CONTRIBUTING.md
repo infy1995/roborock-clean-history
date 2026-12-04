@@ -60,9 +60,13 @@ matching page there, and `tests/test_docs.py` checks the links.
 Ruff's rule set is in `pyproject.toml`. Fix what it reports; a `noqa` needs a
 reason on the same line.
 
-CI (`.github/workflows`) runs ruff, the Python tests and the card checks. The
-hassfest and HACS validation workflows run only on GitHub; they cannot be run
-locally.
+`mypy` (run in the repository root) checks `custom_components` and `scripts`
+in strict mode; its settings are in `pyproject.toml` and its version is pinned in
+`requirements_test.txt`. Tests are not type-checked yet.
+
+CI (`.github/workflows`) runs ruff, mypy, the Python tests and the card checks.
+The hassfest and HACS validation workflows run only on GitHub; they cannot be
+run locally.
 
 Test fixtures must follow the policy in `tests/fixtures/README.md` (enforced by
 a test).

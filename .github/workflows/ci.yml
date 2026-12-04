@@ -33,6 +33,8 @@ jobs:
         run: ruff check .
       - name: Ruff format
         run: ruff format --check .
+      - name: Mypy (strict, configured in pyproject.toml)
+        run: mypy
       - name: Tests with coverage (fail_under=100 in pyproject.toml)
         run: python -m pytest --cov --cov-report=term-missing
 

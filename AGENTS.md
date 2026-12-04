@@ -31,6 +31,9 @@ goes into this file.
 ## Code
 
 - Fix what ruff reports; a `noqa` or a new ignored rule needs a written reason.
+- Code in `custom_components` and `scripts` passes mypy strict. A
+  `type: ignore` names the error code and the reason; where Home Assistant moved
+  an API (schemas are `probatio`, not `voluptuous`), use the current one.
 - `parsing/` is shaped like a module of `python-roborock`: it imports nothing
   from Home Assistant, follows the library's naming and types, and never logs or
   echoes payloads.
@@ -65,10 +68,11 @@ A change that adds behaviour must be understandable from a debug log.
   `scripts/wsl_test.sh` through `wsl -- bash -l`, or install
   `requirements_test.txt` and run `pytest --cov`.
 - Coverage stays at 100%, line and branch, for Python and for the card.
-- `ruff check .`, `ruff format --check .` and `python scripts/check_versions.py`
-  pass, and for the card `npm run verify` in `card/` (in WSL:
-  `scripts/wsl_card.sh`). CI runs all of them; `scripts/wsl_test.sh` runs only
-  the Python tests, from a copy of the working tree outside the repository.
+- `ruff check .`, `ruff format --check .`, `mypy` and
+  `python scripts/check_versions.py` pass, and for the card `npm run verify` in
+  `card/` (in WSL: `scripts/wsl_card.sh`). CI runs all of them;
+  `scripts/wsl_test.sh` runs only the Python tests, from a copy of the working
+  tree outside the repository.
 - The built card bundle is never committed; CI and the release workflow build it.
 - Fixtures hold no real data; see
   [tests/fixtures/README.md](tests/fixtures/README.md).
