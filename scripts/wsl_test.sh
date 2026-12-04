@@ -1,11 +1,39 @@
 #!/usr/bin/env bash
-# Run the test suite with coverage in WSL.
+# Run the test suite with coverage in WSL, from a copy on the Linux disk.
 # Usage: wsl -- bash -l scripts/wsl_test.sh [pytest args]
+# The working tree is copied fresh before every run (reading it from /mnt/c is
+# several times slower) and nothing is written back. Paths in the arguments are
+# relative to the repository root. Only one run at a time: runs share the copy.
 # Set REFRESH=1 to rebuild the venv with the pinned dev dependencies from
 # requirements_test.txt, e.g. after changing the pins. The venv is recreated so
 # that packages the pins no longer name (such as an old test plugin) are gone.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+BUILD="$HOME/.cache/wsl-builds/roborock-dashboard-py"
+# A caller's git variables would point the commands below at the real repository.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
+
+rm -rf "$BUILD"
+mkdir -p "$BUILD"
+# Left out: git data, local tooling, dependencies, caches, build and test output,
+# and the state of the development Home Assistant.
+(cd "$REPO" && tar \
+  --exclude=./.git --exclude=./.superpowers --exclude=./.claude \
+  --exclude=node_modules --exclude=.venv --exclude=venv \
+  --exclude=__pycache__ --exclude=.pytest_cache --exclude=.ruff_cache \
+  --exclude=.mypy_cache --exclude=.coverage --exclude='.coverage.*' \
+  --exclude=htmlcov --exclude=./card/coverage --exclude=./card/dist \
+  --exclude=./dev/config \
+  -cf - .) | tar -xf - -C "$BUILD"
+if [ -f "$REPO/dev/config/configuration.yaml" ]; then
+  mkdir -p "$BUILD/dev/config"
+  cp "$REPO/dev/config/configuration.yaml" "$BUILD/dev/config/"
+fi
+cd "$BUILD"
+# Some tests list the files with git; a fresh index of the copy serves them.
+git init -q
+git add -A
+
 export UV_PROJECT_ENVIRONMENT="$HOME/.venvs/roborock-dashboard"
 VENV="$UV_PROJECT_ENVIRONMENT"
 PYTHON_VERSION="${PYTHON_VERSION:-3.14}"
