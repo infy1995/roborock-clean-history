@@ -152,9 +152,7 @@ describe('step texts', () => {
 
   it('names the state changes worth showing', () => {
     expect(label('state_change', { '112': 12 })).toBe('Robot error');
-    expect(label('state_change', { '112': 12, '311': 0 })).toBe('Robot error');
-    expect(label('state_change', { '112': 12, '311': 38 })).toBe('Check the clean water tank');
-    expect(label('state_change', { '112': 12, '311': 200 }, pl)).toBe('Błąd robota (200)');
+    expect(label('state_change', { '112': 12 }, pl)).toBe('Błąd robota');
     expect(label('state_change', { '112': 4 })).toBe('Remote control');
     expect(label('state_change', { '112': 4 }, pl)).toBe('Zdalne sterowanie');
     expect(label('state_change', { '112': 39 })).toBe('Remote control to pick up items');

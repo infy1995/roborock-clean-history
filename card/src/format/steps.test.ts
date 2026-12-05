@@ -40,7 +40,6 @@ const SMALL: [string, Record<string, number>][] = [
     (old): [string, Record<string, number>] => ['state_change', { '111': old, '112': 10 }],
   ),
   ['state_change', { '112': 12 }],
-  ['state_change', { '112': 12, '311': 38 }],
   ['state_change', { '112': 4 }],
   ['state_change', { '112': 39 }],
   ['state_change', { '111': 5, '112': 6, '1': 15 }],
@@ -137,6 +136,29 @@ describe('groupSteps', () => {
       { head: start, steps: [wash] },
       { head: room, steps: [pause, resume] },
       { head: end, steps: [] },
+    ]);
+  });
+
+  it.each([0, 1])('shows a fault once, named, with the error %i s before the state', (gap) => {
+    const error = { ...event('error', { '311': 38 }), time: 100 - gap };
+    const state = { ...event('state_change', { '111': 18, '112': 12 }), time: 100 };
+    expect(shown([error, state])).toEqual([{ head: null, steps: [error] }]);
+  });
+
+  it.each([98, 101])('shows both rows when the error at %i is outside the window', (time) => {
+    const error = { ...event('error', { '311': 38 }), time };
+    const state = { ...event('state_change', { '111': 18, '112': 12 }), time: 100 };
+    expect(shown([error, state])).toEqual([{ head: null, steps: [error, state] }]);
+    expect(isWarning(state)).toBe(true);
+  });
+
+  it('keeps the state when no error step comes with it, and other states always', () => {
+    const wash = { ...event('mop_wash_start'), time: 100 };
+    const fault = { ...event('state_change', { '112': 12 }), time: 100 };
+    const error = { ...event('error', { '311': 38 }), time: 200 };
+    const remote = { ...event('state_change', { '112': 4 }), time: 200 };
+    expect(shown([wash, fault, error, remote])).toEqual([
+      { head: null, steps: [wash, fault, error, remote] },
     ]);
   });
 

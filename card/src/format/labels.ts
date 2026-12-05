@@ -54,9 +54,8 @@ export function eventLabel(
       break;
     case 'state_change': {
       const state = stateStep(event);
-      if (state === 'error') {
-        return values['311'] ? errorName(values['311'], t) : t('event.error');
-      }
+      // The code is in the error step beside it, which then replaces this one.
+      if (state === 'error') return t('event.error');
       if (state !== null) return t(`step.${state}`);
       break;
     }

@@ -111,6 +111,19 @@ function isSmall(event: TimelineEvent): boolean {
   }
 }
 
+/**
+ * A change to the error state that an error step already names. As in the app,
+ * the error belongs to the change if it came in the second up to it.
+ */
+function isNamedByError(event: TimelineEvent, events: TimelineEvent[]): boolean {
+  return (
+    stateStep(event) === 'error' &&
+    events.some(
+      ({ type, time }) => type === 'error' && time >= event.time - 1 && time <= event.time,
+    )
+  );
+}
+
 /** The steps worth showing, under their big steps, oldest first. */
 export function groupSteps(events: TimelineEvent[]): StepGroup[] {
   const groups: StepGroup[] = [];
@@ -118,7 +131,7 @@ export function groupSteps(events: TimelineEvent[]): StepGroup[] {
   for (const event of events) {
     if (isBig(event)) {
       groups.push({ head: event, steps: [] });
-    } else if (isSmall(event)) {
+    } else if (isSmall(event) && !isNamedByError(event, events)) {
       // The robot repeats that it lowered the suction; once is enough.
       if (event.type === 'parameter_change' && event.values['221'] === 4) {
         if (loweredSuction) {
