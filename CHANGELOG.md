@@ -11,12 +11,16 @@ changes bump the minor version.
 
 ### Added
 
-- Websocket API for the upcoming dashboard card: the live payload now includes
-  room names from the current map (`rooms`), and
-  `roborock_dashboard/subscribe_history` pushes clean history updates on every
-  change.
-- Groundwork for the dashboard card: its texts in English and Polish and the
-  grouping of cleaning steps. The card on the dashboard does not use them yet.
+- Websocket API for the dashboard card: the live payload now includes room names
+  from the current map (`rooms`), and `roborock_dashboard/subscribe_history`
+  pushes clean history updates on every change.
+- The dashboard card shows your vacuum, in place of the placeholder: its name
+  and battery, and a "Now" panel. While it cleans you see the current room, the
+  area, duration and start time, and the steps of the clean with their times,
+  with problems such as an empty water tank or a skipped room pointed out.
+  Otherwise you see its state and the last clean. The card is available in
+  English and Polish and follows your theme. Choose the vacuum in the card
+  editor; a card you added before asks you to do that.
 
 ## [0.4.2] - 2026-12-04
 

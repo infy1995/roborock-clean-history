@@ -1,0 +1,104 @@
+// The websocket commands of the integration (docs/websocket.md).
+import type { Hass, HassConnection } from './hass';
+import type { HistoryPayload, LivePayload, RecordPayload } from './types';
+
+const SUBSCRIBE_LIVE = 'roborock_dashboard/subscribe_live';
+const SUBSCRIBE_HISTORY = 'roborock_dashboard/subscribe_history';
+const RECORD = 'roborock_dashboard/record';
+
+export interface Handlers<T> {
+  data(payload: T): void;
+  error(code: string): void;
+}
+
+/** The code of a rejected command; messages are not shown or logged. */
+function errorCode(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' || typeof code === 'number' ? String(code) : 'unknown';
+}
+
+function failed(command: string, error: unknown, handlers: Handlers<never>): void {
+  const code = errorCode(error);
+  console.debug('roborock-dashboard-card: %s failed: %s', command, code);
+  handlers.error(code);
+}
+
+/**
+ * Subscribes until the returned function is called, which also ends a
+ * subscription that Home Assistant has not confirmed yet. Nothing is delivered
+ * after that.
+ */
+function subscribe<T>(
+  connection: HassConnection,
+  message: { type: string; entity_id: string; limit?: number },
+  handlers: Handlers<T>,
+): () => void {
+  let ended = false;
+  const subscription = connection.subscribeMessage<T>((payload) => {
+    if (!ended) {
+      handlers.data(payload);
+    }
+  }, message);
+  subscription.catch((error: unknown) => {
+    if (!ended) {
+      failed(message.type, error, handlers);
+    }
+  });
+  return () => {
+    ended = true;
+    // A rejected subscription has nothing to end.
+    subscription.then(
+      (unsubscribe) =>
+        unsubscribe().catch((error: unknown) => {
+          console.debug(
+            'roborock-dashboard-card: unsubscribing %s failed: %s',
+            message.type,
+            errorCode(error),
+          );
+        }),
+      () => {},
+    );
+  };
+}
+
+export function subscribeLive(
+  connection: HassConnection,
+  entityId: string,
+  handlers: Handlers<LivePayload>,
+): () => void {
+  return subscribe(connection, { type: SUBSCRIBE_LIVE, entity_id: entityId }, handlers);
+}
+
+export function subscribeHistory(
+  connection: HassConnection,
+  entityId: string,
+  limit: number,
+  handlers: Handlers<HistoryPayload>,
+): () => void {
+  return subscribe(connection, { type: SUBSCRIBE_HISTORY, entity_id: entityId, limit }, handlers);
+}
+
+/** Asks for one record. The returned function drops the answer. */
+export function requestRecord(
+  hass: Hass,
+  entityId: string,
+  recordId: number,
+  handlers: Handlers<RecordPayload>,
+): () => void {
+  let ended = false;
+  hass.callWS<RecordPayload>({ type: RECORD, entity_id: entityId, record_id: recordId }).then(
+    (payload) => {
+      if (!ended) {
+        handlers.data(payload);
+      }
+    },
+    (error: unknown) => {
+      if (!ended) {
+        failed(RECORD, error, handlers);
+      }
+    },
+  );
+  return () => {
+    ended = true;
+  };
+}

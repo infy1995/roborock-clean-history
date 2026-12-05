@@ -12,6 +12,10 @@ export function formatArea(m2: number | null, language: string): string {
   return `${number.format(m2)} m²`;
 }
 
+export function formatPercent(percent: number | null): string {
+  return percent === null ? DASH : `${percent}%`;
+}
+
 export function formatDuration(seconds: number | null, t: Translate): string {
   if (seconds === null) {
     return DASH;

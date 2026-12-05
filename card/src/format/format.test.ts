@@ -2,7 +2,7 @@ import type { TimelineEvent } from '../data/types';
 import { createTranslator } from '../i18n';
 import { dayLabel, formatTime } from './dates';
 import { errorName, eventLabel, formatError, roomName, stepDetail } from './labels';
-import { DASH, formatArea, formatDuration } from './values';
+import { DASH, formatArea, formatDuration, formatPercent } from './values';
 
 const en = createTranslator('en');
 const pl = createTranslator('pl');
@@ -28,6 +28,12 @@ describe('values', () => {
     expect(formatArea(31.02, 'pl')).toBe('31 m²');
     expect(formatArea(2.7, 'en')).toBe('3 m²');
     expect(formatArea(0, 'en')).toBe('0 m²');
+  });
+
+  it('formats percentages', () => {
+    expect(formatPercent(82)).toBe('82%');
+    expect(formatPercent(0)).toBe('0%');
+    expect(formatPercent(null)).toBe(DASH);
   });
 
   it('formats durations in minutes and hours', () => {

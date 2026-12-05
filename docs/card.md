@@ -1,19 +1,67 @@
 # Dashboard card
 
-## What it is today
-
-The card is a placeholder: it shows the title "Roborock Dashboard" and the
-version number. It does not show anything about your vacuum yet.
+The card shows one vacuum: its name and battery level, and a "Now" panel with
+the current clean or the last one. It only shows; it controls nothing.
 
 ## Adding it
 
-Add it to a dashboard as a manual card:
+Add "Roborock Dashboard" from the card picker, or as a manual card, and choose
+the vacuum in the card editor. The editor offers the vacuums of the core
+Roborock integration. In YAML:
 
 ```yaml
 type: custom:roborock-dashboard-card
+entity: vacuum.my_vacuum
 ```
 
-It needs no other settings.
+A card added with an earlier version has no `entity` and asks you to choose a
+vacuum.
+
+## While the vacuum cleans
+
+- The headline is the room being cleaned, or the state of the vacuum if the room
+  is not known.
+- One line sums the clean up: state, area, duration and the time it began.
+- Below it the steps of the clean, with their times. A step such as the start of
+  a room carries the smaller steps that followed it; the newest are on top. The
+  start of the room being cleaned reads "Kitchen, in progress".
+- You see the latest of these groups with its four newest small steps. "Show
+  earlier" shows all of them.
+
+The robot reports far more steps than are worth reading, so the card follows
+what the Roborock app shows. It also points out problems, marked in your theme's
+warning colour: a robot error by name, a mop wash that did not finish with the
+reason, and a skipped room. Some steps carry a second line, such as the mop wash
+mode or the settings of a room.
+
+A vacuum without the live clean timeline shows the headline and the summary
+line, and says that it reports no steps (see
+[Robot support](entities.md#robot-support)).
+
+## Between cleans
+
+The headline is the state of the vacuum, followed by the last clean in the
+[clean history](entities.md#clean-history): the area including repeated passes,
+the duration, the day and the time it ended. While the history is still empty
+the card says so.
+
+## Texts and values
+
+- The card is in Polish if Home Assistant is, otherwise in English. The state of
+  the vacuum is worded as Home Assistant words it.
+- Colours and fonts come from your theme.
+- Room names come from the current map of the vacuum. A room without a name
+  there, for example of another floor, is shown by its number ("Room 16").
+- A value the robot did not report shows as "–". A step or a code the card does
+  not know is shown with its number.
+
+## When there is no data
+
+The card says what is wrong: no vacuum chosen, an entity that does not exist or
+is not a vacuum of the Roborock integration, or data that could not be loaded.
+After a message about data that could not be loaded, reload the browser page.
+The [troubleshooting page](troubleshooting.md#the-card) lists what the card
+writes to the browser console.
 
 ## How it is registered
 
@@ -40,13 +88,8 @@ Settings > Dashboards > Resources.
 
 Features arrive in later versions. Planned, not available yet:
 
-- the current clean shown in the card;
-- a history of past cleans with a timeline for each record;
-- one card with panels for them;
+- a history of past cleans in the card, with details and a timeline for each;
 - the map of a clean shown from an image entity;
 - statistics and consumables with the reset buttons of the core integration;
 - later, controls (cleaning modes, dock and other settings), each as its own
   reviewed step.
-
-The data for the current clean is already served by the
-[websocket API](websocket.md).
