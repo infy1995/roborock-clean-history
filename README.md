@@ -33,7 +33,9 @@ versions.
    custom repository: `https://github.com/infy1995/roborock-dashboard`,
    category Integration.
 2. Download Roborock Dashboard.
-3. Restart Home Assistant.
+
+A first download needs no restart: continue with Setup below. After an update,
+Home Assistant shows a repair that asks for a restart.
 
 As a shortcut for step 1, use this button; it needs
 [My Home Assistant](https://my.home-assistant.io/) to be configured.
@@ -51,8 +53,8 @@ Dashboard. The options (Configure on the integration) are described in
 ## Adding the card
 
 The integration registers the card for you. Add "Roborock Dashboard" to a
-dashboard from the card picker and choose your vacuum, or add it as a manual
-card:
+dashboard from the card picker and choose your vacuum (if it is not listed yet,
+reload the page in your browser), or add it as a manual card:
 
 ```yaml
 type: custom:roborock-dashboard-card
