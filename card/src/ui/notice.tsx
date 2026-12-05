@@ -10,12 +10,15 @@ export function Notice({ alert, children }: { alert?: boolean; children: Compone
   );
 }
 
-/** What a rejected websocket command means, and what to do about it. */
-export function ErrorNotice({ code, t }: { code: string; t: Translate }) {
+/**
+ * What a rejected websocket command means, and what to do about it. With
+ * `record` the command asked for one clean, so `not_found` means that clean.
+ */
+export function ErrorNotice({ code, record, t }: { code: string; record?: boolean; t: Translate }) {
   return (
     <Notice alert>
       {code === 'not_found'
-        ? t('notice.not_found')
+        ? t(record ? 'notice.record_not_found' : 'notice.not_found')
         : code === 'unavailable'
           ? t('notice.unavailable')
           : t('notice.failed', { code })}

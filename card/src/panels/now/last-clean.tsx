@@ -1,12 +1,8 @@
 // The newest clean of the history, shown while the vacuum does not clean.
 import type { PanelProps } from '../../card/panels';
-import type { RecordSummary } from '../../data/types';
-import { dayLabel, formatTime } from '../../format/dates';
+import { beganAt, dayLabel, formatTime } from '../../format/dates';
 import { formatArea, formatDuration } from '../../format/values';
 import { ErrorNotice, Notice } from '../../ui/notice';
-
-/** When a clean began, for sorting; one without a begin counts as the oldest. */
-const began = ({ begin }: RecordSummary) => (begin === null ? 0 : Date.parse(begin));
 
 export function LastClean({ data, nav, t, language }: PanelProps) {
   const { history } = data;
@@ -21,7 +17,7 @@ export function LastClean({ data, nav, t, language }: PanelProps) {
     return <Notice>{t(complete ? 'history.empty' : 'history.loading_older')}</Notice>;
   }
   const last = records.reduce((newest, record) =>
-    began(record) > began(newest) ? record : newest,
+    beganAt(record) > beganAt(newest) ? record : newest,
   );
   return (
     <section>

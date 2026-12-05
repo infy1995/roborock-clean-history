@@ -20,6 +20,11 @@ export function formatTime(value: string | number | null): string {
   return [date.getHours(), date.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
+/** When a clean began, for sorting; one without a begin counts as the oldest. */
+export function beganAt({ begin }: { begin: string | null }): number {
+  return begin === null ? 0 : Date.parse(begin);
+}
+
 const DATE_LOCALES = { en: 'en-GB', pl: 'pl-PL' };
 
 /** The day of a time: today, yesterday or the weekday and date. */

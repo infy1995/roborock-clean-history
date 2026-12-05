@@ -18,9 +18,11 @@ changes bump the minor version.
   and battery, and a "Now" panel. While it cleans you see the current room, the
   area, duration and start time, and the steps of the clean with their times,
   with problems such as an empty water tank or a skipped room pointed out.
-  Otherwise you see its state and the last clean. The card is available in
-  English and Polish and follows your theme. Choose the vacuum in the card
-  editor; a card you added before asks you to do that.
+  Otherwise you see its state and the last clean. A "History" panel lists past
+  cleans by day, marks the interrupted ones and opens the details of each: area,
+  duration, how it was started and why it ended, mop washes and the error. The
+  card is available in English and Polish and follows your theme. Choose the
+  vacuum in the card editor; a card you added before asks you to do that.
 
 ### Changed
 

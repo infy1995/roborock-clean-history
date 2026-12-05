@@ -88,6 +88,7 @@ describe('useLive', () => {
   });
 
   it('cancels a subscription that is confirmed after the removal', async () => {
+    const debug = silenceDebug();
     const fake = fakeConnection();
     const hook = probe(useLive);
     await hook.show(fakeHass({ connection: fake.connection }));
@@ -95,6 +96,27 @@ describe('useLive', () => {
     expect(fake.subscriptions[0].unsubscribe).not.toHaveBeenCalled();
     await settle(() => fake.latest('live').accept());
     expect(fake.subscriptions[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(debug.mock.calls).toEqual([
+      [
+        'roborock-dashboard-card: ending %s before it was confirmed',
+        'roborock_dashboard/subscribe_live',
+      ],
+    ]);
+  });
+
+  it('says nothing about ending a subscription that was answered', async () => {
+    const debug = silenceDebug();
+    const fake = fakeConnection();
+    const confirmed = probe(useLive);
+    await confirmed.show(fakeHass({ connection: fake.connection }));
+    await settle(() => fake.latest('live').accept());
+    await confirmed.remove();
+    const rejected = probe(useLive);
+    await rejected.show(fakeHass({ connection: fake.connection }));
+    await settle(() => fake.latest('live').reject({ code: 'not_found' }));
+    debug.mockClear();
+    await rejected.remove();
+    expect(debug).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -123,6 +145,7 @@ describe('useLive', () => {
     const hook = probe(useLive);
     await hook.show(fakeHass({ connection: fake.connection }));
     await hook.remove();
+    debug.mockClear();
     await settle(() => fake.latest('live').reject({ code: 'not_found' }));
     expect(debug).not.toHaveBeenCalled();
   });
@@ -277,7 +300,111 @@ describe('recovery', () => {
     expect(fake.subscriptions).toHaveLength(1);
   });
 
+  it('subscribes anew when the connection drops again before the answer', async () => {
+    const debug = silenceDebug();
+    const fake = fakeConnection();
+    const hook = probe(useLive);
+    await hook.show(fakeHass({ connection: fake.connection }));
+    await settle(() => fake.latest('live').send(live));
+    // The connection neither rejects nor sends again what was on its way.
+    await settle(fake.reconnect);
+    await settle(fake.reconnect);
+    expect(fake.subscriptions).toHaveLength(3);
+    for (let i = 0; i < 5; i += 1) {
+      await hook.show(fakeHass({ connection: fake.connection }));
+    }
+    expect(fake.subscriptions).toHaveLength(3);
+    expect(hook.last()).toEqual({ status: 'ready', data: live });
+    expect(debug).toHaveBeenCalledWith(...asking('the connection returned'));
+    // A late confirmation of the abandoned one ends it at once.
+    await settle(() => fake.subscriptions[1].accept());
+    expect(fake.subscriptions[1].unsubscribe).toHaveBeenCalledTimes(1);
+    await settle(() => fake.latest('live').send({ active: false }));
+    expect(hook.last()).toEqual({ status: 'ready', data: { active: false } });
+  });
+
+  it('subscribes anew when the connection drops before the first answer ever', async () => {
+    silenceDebug();
+    const fake = fakeConnection();
+    const hook = probe(useLive);
+    await hook.show(fakeHass({ connection: fake.connection }));
+    await settle(fake.reconnect);
+    expect(fake.subscriptions).toHaveLength(2);
+    await settle(fake.reconnect);
+    expect(fake.subscriptions).toHaveLength(3);
+  });
+
+  it('subscribes anew when the connection drops between confirmation and data', async () => {
+    silenceDebug();
+    const fake = fakeConnection();
+    const hook = probe(useLive);
+    await hook.show(fakeHass({ connection: fake.connection }));
+    await settle(() => fake.latest('live').accept());
+    await settle(fake.reconnect);
+    expect(fake.subscriptions).toHaveLength(2);
+    expect(fake.subscriptions[0].unsubscribe).toHaveBeenCalledTimes(1);
+    await settle(() => fake.latest('live').send(live));
+    expect(hook.last()).toEqual({ status: 'ready', data: live });
+  });
+
+  it('subscribes anew when the connection drops while a failed one is retried', async () => {
+    silenceDebug();
+    const fake = fakeConnection();
+    const hook = probe(useLive);
+    await hook.show(dashboard(fake.connection, false));
+    await settle(() => fake.latest('live').reject({ code: 'unknown_command' }));
+    await hook.show(dashboard(fake.connection, true));
+    await settle();
+    expect(fake.subscriptions).toHaveLength(2);
+    await settle(fake.reconnect);
+    expect(fake.subscriptions).toHaveLength(3);
+  });
+
+  it('lets a retry on its way finish before another sign counts', async () => {
+    silenceDebug();
+    const fake = fakeConnection();
+    const hook = probe(useLive);
+    await hook.show(dashboard(fake.connection, false));
+    await settle(() => fake.latest('live').reject({ code: 'not_found' }));
+    await hook.show(dashboard(fake.connection, true));
+    await settle();
+    expect(fake.subscriptions).toHaveLength(2);
+    await hook.show(dashboard(fake.connection, false));
+    await hook.show(dashboard(fake.connection, true));
+    await settle();
+    expect(fake.subscriptions).toHaveLength(2);
+    await settle(() => fake.latest('live').reject({ code: 'not_found' }));
+    expect(fake.subscriptions).toHaveLength(3);
+  });
+
+  it('leaves a record that is on its way to the connection', async () => {
+    const fake = fakeConnection();
+    const callWS = vi.fn(() => new Promise<never>(() => {}));
+    const hook = probe(useRecord);
+    await hook.show(fakeHass({ connection: fake.connection, callWS }), VACUUM, 5);
+    await settle(fake.reconnect);
+    // The connection rejects it if it is lost, so it is not asked twice.
+    expect(callWS).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the entity registry only when it changes', async () => {
+    const fake = fakeConnection();
+    let reads = 0;
+    const entities = new Proxy(fakeHass().entities, {
+      ownKeys: (target) => {
+        reads += 1;
+        return Reflect.ownKeys(target);
+      },
+    });
+    const hook = probe(useLive);
+    for (let i = 0; i < 3; i += 1) {
+      await hook.show(fakeHass({ connection: fake.connection, entities }));
+    }
+    expect(reads).toBe(1);
+  });
+
   it('stops listening to the connection when removed', async () => {
+    silenceDebug();
     const fake = fakeConnection();
     const hook = probe(useLive);
     await hook.show(fakeHass({ connection: fake.connection }));
@@ -369,6 +496,86 @@ describe('useHistory', () => {
     expect(hook.last()).toEqual({ status: 'error', code: 'unavailable' });
     await hook.show(hass, VACUUM, 40);
     expect(hook.last()).toEqual({ status: 'loading' });
+  });
+
+  const keeping = (code: string) => [
+    'roborock-dashboard-card: keeping the shorter list, a longer one failed: %s',
+    code,
+  ];
+
+  it('keeps the list when a larger limit is rejected, and says so', async () => {
+    const debug = silenceDebug();
+    const fake = fakeConnection();
+    const hass = fakeHass({ connection: fake.connection });
+    const hook = probe(useHistory);
+    await hook.show(hass, VACUUM, 20);
+    await settle(() => fake.latest('history').send(page(1)));
+    await hook.show(hass, VACUUM, 40);
+    await settle(() => fake.latest('history').reject({ code: 'unavailable' }));
+    expect(hook.last()).toEqual({ status: 'ready', data: page(1), moreError: 'unavailable' });
+    expect(debug).toHaveBeenCalledWith(...keeping('unavailable'));
+    // While a still larger limit loads, nothing has failed yet.
+    await hook.show(hass, VACUUM, 60);
+    expect(hook.last()).toEqual({ status: 'ready', data: page(1) });
+    await settle(() => fake.latest('history').reject({ code: 'not_found' }));
+    expect(hook.last()).toEqual({ status: 'ready', data: page(1), moreError: 'not_found' });
+    expect(fake.subscriptions).toHaveLength(3);
+  });
+
+  it('asks for a rejected larger limit again, keeping the list until it answers', async () => {
+    silenceDebug();
+    const fake = fakeConnection();
+    const hook = probe(useHistory);
+    await hook.show(dashboard(fake.connection, false), VACUUM, 20);
+    await settle(() => fake.latest('history').send(page(1)));
+    await hook.show(dashboard(fake.connection, false), VACUUM, 40);
+    await settle(() => fake.latest('history').reject({ code: 'not_found' }));
+    await hook.show(dashboard(fake.connection, true), VACUUM, 40);
+    await settle();
+    await settle(() => fake.latest('history').reject({ code: 'not_found' }));
+    expect(hook.last()).toEqual({ status: 'ready', data: page(1), moreError: 'not_found' });
+    await settle(fake.reconnect);
+    expect(fake.subscriptions.map((s) => s.message.limit)).toEqual([20, 40, 40, 40]);
+    await settle(() => fake.latest('history').send(page(2)));
+    expect(hook.last()).toEqual({ status: 'ready', data: page(2) });
+  });
+
+  it('reports a rejected renewal of a limit it has served', async () => {
+    silenceDebug();
+    const fake = fakeConnection();
+    const hass = fakeHass({ connection: fake.connection });
+    const hook = probe(useHistory);
+    await hook.show(hass, VACUUM, 20);
+    await settle(() => fake.latest('history').send(page(1)));
+    await hook.show(hass, VACUUM, 40);
+    await settle(() => fake.latest('history').send(page(2)));
+    await settle(fake.reconnect);
+    await settle(() => fake.latest('history').reject({ code: 'not_found' }));
+    expect(hook.last()).toEqual({ status: 'error', code: 'not_found' });
+  });
+
+  it('asks for the same limit again when the user does, also at the largest one', async () => {
+    const debug = silenceDebug();
+    const fake = fakeConnection();
+    const hass = fakeHass({ connection: fake.connection });
+    const hook = probe((h: Hass, entityId: string, retries: number) =>
+      useHistory(h, entityId, 1000, retries),
+    );
+    await hook.show(hass, VACUUM, 0);
+    await settle(() => fake.latest('history').send(page(1)));
+    await hook.show(hass, VACUUM, 1);
+    await settle();
+    expect(fake.subscriptions.map((s) => s.message.limit)).toEqual([1000, 1000]);
+    expect(fake.subscriptions[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(debug).toHaveBeenCalledWith(
+      'roborock-dashboard-card: asking again for %s: %s',
+      'roborock_dashboard/subscribe_history',
+      'the user asked',
+    );
+    // The list stays until the answer.
+    expect(hook.last()).toEqual({ status: 'ready', data: page(1) });
+    await settle(() => fake.latest('history').send(page(2)));
+    expect(hook.last()).toEqual({ status: 'ready', data: page(2) });
   });
 
   it('drops the list of another vacuum', async () => {

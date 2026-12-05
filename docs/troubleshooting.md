@@ -79,7 +79,9 @@ tools). The messages marked as debug appear only if the console shows the
 | --- | --- |
 | `Roborock Dashboard card <version>` | Which build of the card the browser loaded. |
 | `roborock-dashboard-card: <command> failed: <code>` (debug) | Home Assistant rejected a [websocket](websocket.md#errors) command; the card says that the data is not there. `unknown_command` means the integration is not loaded. |
-| `roborock-dashboard-card: asking again for <command>: <reason>` (debug) | The card sends a command again: `the connection returned`, or, after a failure, `the integration came up` (it finished loading, or the vacuum or one of the integration's entities became available). |
+| `roborock-dashboard-card: asking again for <command>: <reason>` (debug) | The card sends a command again: `the connection returned` (every subscription, and a failed read), `the user asked` ("Try again" under the history), or, after a failure, `the integration came up` (it finished loading, or the vacuum or one of the integration's entities became available). |
+| `roborock-dashboard-card: ending <command> before it was confirmed` (debug) | A subscription was dropped before Home Assistant answered it, for example because the connection was lost or the card was removed. It is ended if the confirmation still comes. |
+| `roborock-dashboard-card: keeping the shorter list, a longer one failed: <code>` (debug) | Asking for more past cleans was rejected; the card keeps the list it had. |
 | `roborock-dashboard-card: unsubscribing <command> failed: <code>` (debug) | Ending a subscription failed, for example because the connection was already gone. Nothing needs to be done. |
 
 ## Common checks

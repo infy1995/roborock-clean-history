@@ -1,7 +1,7 @@
 import type { TimelineEvent } from '../data/types';
 import { createTranslator } from '../i18n';
 import { dayLabel, formatTime } from './dates';
-import { errorName, eventLabel, formatError, roomName, stepDetail } from './labels';
+import { errorName, eventLabel, formatError, roomName, stepDetail, typeName } from './labels';
 import { DASH, formatArea, formatDuration, formatPercent } from './values';
 
 const en = createTranslator('en');
@@ -224,5 +224,27 @@ describe('detail lines', () => {
 
   it('has none for other steps', () => {
     expect(detail('clean_start', { '3': 4, '521': 2 })).toBeNull();
+  });
+});
+
+describe('the types of a clean', () => {
+  it('words the names it has texts for', () => {
+    expect(typeName('start_type', 'app', en)).toBe('App');
+    expect(typeName('clean_type', 'select_zone', pl)).toBe('Wybrane pokoje');
+    expect(typeName('finish_reason', 'finished_cleaning', en, 5)).toBe('Cleaning finished');
+  });
+
+  it('adds the code of a type it cannot name, if there is one', () => {
+    expect(typeName('start_type', 'unknown', en, 77)).toBe('Unknown (77)');
+    expect(typeName('start_type', 'unknown', en, null)).toBe('Unknown');
+    expect(typeName('start_type', 'unknown', en)).toBe('Unknown');
+  });
+
+  it('keeps a name without a text readable', () => {
+    expect(typeName('finish_reason', 'ran_out_of_time', en, 99)).toBe('Ran out of time');
+  });
+
+  it('shows a dash for a type the robot did not report', () => {
+    expect(typeName('clean_type', null, en, 3)).toBe(DASH);
   });
 });

@@ -1,0 +1,496 @@
+import history from '../../../../tests/fixtures/websocket/history.json';
+import liveIdle from '../../../../tests/fixtures/websocket/live_idle.json';
+import record from '../../../../tests/fixtures/websocket/record.json';
+import { PANELS, type DashboardData, type Nav } from '../../card/panels';
+import { Shell } from '../../card/shell';
+import type { HistoryPayload, RecordPayload, RecordSummary } from '../../data/types';
+import { dayLabel, formatTime } from '../../format/dates';
+import { createTranslator } from '../../i18n';
+import {
+  button,
+  fakeConnection,
+  fakeHass,
+  mount,
+  settle,
+  texts,
+  VACUUM,
+} from '../../testing/fake-hass';
+import { HistoryPanel } from '.';
+
+const t = createTranslator('en');
+const fixture = history as HistoryPayload;
+const [completed, interrupted, empty] = fixture.records;
+const full = record as RecordPayload;
+
+const ready = <T,>(data: T) => ({ status: 'ready' as const, data });
+const page = (records: RecordSummary[], more: Partial<HistoryPayload> = {}) =>
+  ready<HistoryPayload>({ records, total: records.length, complete: true, ...more });
+
+/** A record that began at a time of the browser's time zone. */
+function at(record_id: number, ...time: [number, number, number, number, number]): RecordSummary {
+  return { ...completed, record_id, begin: new Date(...time).toISOString() };
+}
+
+function element(data: Partial<DashboardData>, nav: Partial<Nav> = {}, language = 'en') {
+  return (
+    <HistoryPanel
+      data={{
+        live: { status: 'loading' },
+        history: page(fixture.records),
+        stateText: 'Charging',
+        loadMore: () => {},
+        retryMore: () => {},
+        useRecord: () => ready(full),
+        ...data,
+      }}
+      nav={{ panel: 'history', recordId: null, available: () => true, open: () => {}, ...nav }}
+      t={createTranslator(language)}
+      language={language}
+    />
+  );
+}
+
+async function show(data: Partial<DashboardData> = {}, nav: Partial<Nav> = {}, language = 'en') {
+  const open = vi.fn();
+  const root = await mount(element(data, { open, ...nav }, language));
+  return { root, open };
+}
+
+const rows = (root: ParentNode) => [...root.querySelectorAll<HTMLButtonElement>('.record')];
+const days = (root: ParentNode) => texts(root, 'h3');
+const day = (record: RecordSummary) => dayLabel(record.begin, new Date(), t, 'en');
+
+/** The labels and values of the details, in order. */
+const facts = (root: ParentNode) =>
+  texts(root, 'dt').map((label, index) => [label, texts(root, 'dd')[index]]);
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 11, 5, 18, 0));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  document.body.replaceChildren();
+});
+
+describe('history list', () => {
+  it('groups the cleans by local day, newest first', async () => {
+    const records = [
+      at(1, 2026, 11, 4, 0, 5),
+      at(2, 2026, 11, 5, 17, 31),
+      at(3, 2026, 11, 3, 23, 55),
+      at(4, 2026, 11, 4, 23, 55),
+      at(5, 2026, 10, 28, 9, 0),
+    ];
+    const { root } = await show({ history: page(records) });
+    expect(days(root)).toEqual(['Today', 'Yesterday', day(records[2]), day(records[4])]);
+    expect(
+      [...root.querySelectorAll('.day')].map((group) => texts(group, '.record time')),
+    ).toEqual([['17:31'], ['23:55', '00:05'], ['23:55'], ['09:00']]);
+  });
+
+  it('shows time, area, duration and start type of each clean', async () => {
+    const { root } = await show();
+    expect(days(root)).toEqual([...new Set(fixture.records.map(day))]);
+    expect(rows(root).map((row) => texts(row, 'time, .record-line'))).toEqual([
+      [formatTime(completed.begin), '25 m² in 15 min', 'Button on the robot'],
+      [formatTime(interrupted.begin), '10 m² in 7 min', 'Unknown'],
+      [formatTime(empty.begin), '– in –', '–'],
+    ]);
+  });
+
+  it('marks only interrupted cleans, and names every result in the label', async () => {
+    const { root } = await show();
+    expect(rows(root).map((row) => row.querySelector('.interrupted')?.textContent)).toEqual([
+      undefined,
+      'Interrupted',
+      'Interrupted',
+    ]);
+    expect(root.textContent).not.toContain('Completed');
+    expect(rows(root).map((row) => row.getAttribute('aria-label'))).toEqual([
+      `${formatTime(completed.begin)}, 25 m² in 15 min, Button on the robot, Completed`,
+      `${formatTime(interrupted.begin)}, 10 m² in 7 min, Unknown, Interrupted`,
+      `${formatTime(empty.begin)}, – in –, –, Interrupted`,
+    ]);
+  });
+
+  it('takes the area with repeats', async () => {
+    const { root } = await show({
+      history: page([{ ...completed, area_m2: 21, cleaned_area_m2: 31 }]),
+    });
+    expect(root.textContent).toContain('31 m² in 15 min');
+  });
+
+  it('keeps a start type it has no text for readable', async () => {
+    const { root } = await show({ history: page([{ ...completed, start_type: 'door_bell' }]) });
+    expect(texts(root, '.record .secondary')).toEqual(['Door bell']);
+  });
+
+  it('puts a clean without a begin last, under a dash', async () => {
+    const { root } = await show({
+      history: page([{ ...completed, record_id: 1, begin: null }, completed]),
+    });
+    expect(days(root)).toEqual([day(completed), '–']);
+    expect(texts(root, '.record time')).toEqual([formatTime(completed.begin), '–']);
+  });
+
+  it('opens a clean from its row, a button the keyboard reaches', async () => {
+    const { root, open } = await show();
+    const row = rows(root)[1];
+    expect(row.tagName).toBe('BUTTON');
+    expect(row.type).toBe('button');
+    expect(row.tabIndex).toBe(0);
+    await settle(() => row.click());
+    expect(open).toHaveBeenCalledWith('history', interrupted.record_id);
+  });
+
+  it('offers older cleans only while there are more', async () => {
+    const loadMore = vi.fn();
+    const { root } = await show({ history: page(fixture.records, { total: 4 }), loadMore });
+    await settle(() => button(root, 'Show older')!.click());
+    expect(loadMore).toHaveBeenCalledTimes(1);
+    const all = await show();
+    expect(button(all.root, 'Show older')).toBeUndefined();
+  });
+
+  it('says that older cleans are still loading, above the list', async () => {
+    const { root } = await show({ history: page(fixture.records, { complete: false }) });
+    expect(texts(root, '[role="status"]')).toEqual(['Loading older cleans']);
+    expect(root.querySelector('.history')?.firstElementChild?.textContent).toBe('Loading older cleans');
+    expect(rows(root)).toHaveLength(3);
+  });
+
+  it.each([
+    ['loading', { status: 'loading' as const }, t('notice.loading')],
+    ['unavailable', { status: 'error' as const, code: 'unavailable' }, t('notice.unavailable')],
+    ['not found', { status: 'error' as const, code: 'not_found' }, t('notice.not_found')],
+    ['empty', page([]), t('history.empty')],
+    ['still being filled', page([], { complete: false }), t('history.loading_older')],
+  ])('says that the history is %s', async (_name, state, text) => {
+    const { root } = await show({ history: state });
+    expect(texts(root, '[role]')).toEqual([text]);
+    expect(rows(root)).toHaveLength(0);
+    expect(root.querySelector('button')).toBeNull();
+  });
+
+  it('says that older cleans could not be loaded, and offers to try again', async () => {
+    const loadMore = vi.fn();
+    const retryMore = vi.fn();
+    const history = { ...page(fixture.records, { total: 40 }), moreError: 'unavailable' };
+    const { root } = await show({ history, loadMore, retryMore });
+    expect(texts(root, '[role="alert"]')).toEqual([
+      'Older cleans could not be loaded. This list may be out of date.',
+    ]);
+    expect(rows(root)).toHaveLength(3);
+    expect(button(root, 'Show older')).toBeUndefined();
+    await settle(() => button(root, 'Try again')!.click());
+    expect(retryMore).toHaveBeenCalledTimes(1);
+    expect(loadMore).not.toHaveBeenCalled();
+  });
+
+  it('speaks Polish', async () => {
+    const history = { ...page(fixture.records, { total: 40 }), moreError: 'unavailable' };
+    const { root } = await show({ history }, {}, 'pl');
+    expect(rows(root)[1].getAttribute('aria-label')).toBe(
+      `${formatTime(interrupted.begin)}, 10 m² w 7 min, Nieznane, Przerwane`,
+    );
+    expect(root.textContent).toContain(
+      'Nie udało się wczytać starszych sprzątań. Ta lista może być nieaktualna.',
+    );
+    expect(button(root, 'Spróbuj ponownie')).toBeDefined();
+  });
+});
+
+describe('history details', () => {
+  const opened = { recordId: full.record_id };
+  const detail = (changes: Partial<RecordPayload> = {}) => ({
+    useRecord: () => ready<RecordPayload>({ ...full, ...changes }),
+  });
+
+  it('asks for the opened record and shows what it holds', async () => {
+    const useRecord = vi.fn(() => ready(full));
+    const { root } = await show({ useRecord }, opened);
+    expect(useRecord).toHaveBeenCalledWith(full.record_id);
+    expect(root.querySelector('h2')?.textContent).toBe(
+      `${day(full)}, ${formatTime(full.begin)}`,
+    );
+    expect(root.querySelector('.interrupted')).toBeNull();
+    expect(texts(root, '.result')).toEqual(['Completed']);
+    expect(facts(root)).toEqual([
+      ['Area', '25 m²'],
+      ['Without repeats', '25 m²'],
+      ['Duration', '15 min'],
+      ['End', formatTime(full.end)],
+      ['Started from', 'Button on the robot'],
+      ['Type', 'Unknown (0)'],
+      ['Finish reason', 'Unknown (1)'],
+      ['Passes', '1'],
+      ['Mop washes', '1'],
+      ['Error', 'None'],
+    ]);
+  });
+
+  it('keeps the area with repeats apart from the area without', async () => {
+    const { root } = await show(detail({ area_m2: 21, cleaned_area_m2: 31 }), opened);
+    expect(facts(root).slice(0, 2)).toEqual([
+      ['Area', '31 m²'],
+      ['Without repeats', '21 m²'],
+    ]);
+  });
+
+  it('marks an interrupted clean', async () => {
+    const { root } = await show(detail({ result: 'interrupted' }), opened);
+    expect(texts(root, '.interrupted')).toEqual(['Interrupted']);
+  });
+
+  it('names an error, or gives its number', async () => {
+    const known = await show(detail({ error: 38 }), opened);
+    expect(facts(known.root).at(-1)).toEqual(['Error', t('error.clear_water_box_hoare')]);
+    const unknown = await show(detail({ error: 9999 }), opened);
+    expect(facts(unknown.root).at(-1)).toEqual(['Error', 'Robot error (9999)']);
+  });
+
+  it('shows a dash for each value the robot did not report, never 0', async () => {
+    const nothing = {
+      begin: null,
+      end: null,
+      duration_s: null,
+      area_m2: null,
+      cleaned_area_m2: null,
+      clean_times: null,
+      wash_count: null,
+      start_type: null,
+      clean_type: null,
+      finish_reason: null,
+      raw_start_type: null,
+      raw_clean_type: null,
+      raw_finish_reason: null,
+      error: null,
+    };
+    const { root } = await show(detail(nothing), opened);
+    expect(root.querySelector('h2')?.textContent).toBe('–');
+    expect(texts(root, 'dd')).toEqual(Array(10).fill('–'));
+  });
+
+  it('shows 0 where the robot reported 0', async () => {
+    const { root } = await show(detail({ wash_count: 0 }), opened);
+    expect(facts(root)).toContainEqual(['Mop washes', '0']);
+  });
+
+  it('keeps unknown names readable', async () => {
+    const names = {
+      start_type: 'door_bell',
+      clean_type: 'unknown',
+      raw_clean_type: null,
+      finish_reason: 'finished_cleaning',
+    };
+    const { root } = await show(detail(names), opened);
+    expect(facts(root).slice(4, 7)).toEqual([
+      ['Started from', 'Door bell'],
+      ['Type', 'Unknown'],
+      ['Finish reason', 'Cleaning finished'],
+    ]);
+  });
+
+  it('speaks Polish', async () => {
+    const { root } = await show({}, opened, 'pl');
+    expect(facts(root)).toContainEqual(['Bez powtórek', '25 m²']);
+    expect(facts(root)).toContainEqual(['Rodzaj', 'Nieznane (0)']);
+    expect(facts(root)).toContainEqual(['Błąd', 'Brak']);
+  });
+
+  it('goes back to the list', async () => {
+    const { root, open } = await show({}, opened);
+    await settle(() => button(root, 'Back')!.click());
+    expect(open).toHaveBeenCalledWith('history', null);
+  });
+
+  it.each([
+    ['loading', { status: 'loading' as const }, t('notice.loading')],
+    ['unavailable', { status: 'error' as const, code: 'unavailable' }, t('notice.unavailable')],
+    ['not found', { status: 'error' as const, code: 'not_found' }, t('notice.record_not_found')],
+  ])('has a way back while the record is %s', async (_name, state, text) => {
+    const { root, open } = await show({ useRecord: () => state }, opened);
+    expect(texts(root, '[role]')).toEqual([text]);
+    expect(root.querySelector('dl')).toBeNull();
+    await settle(() => button(root, 'Back')!.click());
+    expect(open).toHaveBeenCalledWith('history', null);
+  });
+});
+
+describe('history focus', () => {
+  const focused = () => document.activeElement;
+
+  it('moves to Back with the details, and returns to the row of the clean', async () => {
+    const root = await mount(element({}));
+    expect(focused()).toBe(document.body);
+    await mount(element({}, { recordId: interrupted.record_id }), root);
+    expect(focused()).toBe(button(root, 'Back'));
+    await mount(element({}), root);
+    expect(focused()).toBe(rows(root)[1]);
+  });
+
+  it('leaves the focus where the user has it', async () => {
+    const tab = document.body.appendChild(document.createElement('button'));
+    tab.focus();
+    await show({}, { recordId: full.record_id });
+    expect(focused()).toBe(tab);
+  });
+
+  it('works inside a shadow root', async () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const shadow = host.attachShadow({ mode: 'open' });
+    const target = shadow.appendChild(document.createElement('div'));
+    await mount(element({}, { recordId: full.record_id }), target);
+    expect(shadow.activeElement?.textContent).toBe('Back');
+  });
+
+  const older = at(9, 2023, 9, 1, 12, 0);
+  const some = (total: number, records = fixture.records) => ({
+    history: page(records, { total }),
+  });
+
+  it('goes to the first older clean when "Show older" has nothing more to show', async () => {
+    const root = await mount(element(some(4)));
+    const more = button(root, 'Show older')!;
+    more.focus();
+    await settle(() => more.click());
+    // A newer clean may arrive with the older ones.
+    const newer = at(10, 2026, 11, 5, 12, 0);
+    await mount(element(some(5, [newer, ...fixture.records, older])), root);
+    expect(button(root, 'Show older')).toBeUndefined();
+    expect(focused()).toBe(rows(root).at(-1));
+  });
+
+  it('stays on "Show older" while there is still more', async () => {
+    const root = await mount(element(some(40)));
+    const more = button(root, 'Show older')!;
+    more.focus();
+    await settle(() => more.click());
+    await mount(element(some(40, [...fixture.records, older])), root);
+    expect(focused()).toBe(more);
+  });
+
+  it('goes to the first older clean when "Try again" brings the rest', async () => {
+    // The list was opened anew after the failure, so only "Try again" was used.
+    const failed = { history: { ...page(fixture.records, { total: 4 }), moreError: 'unavailable' } };
+    const root = await mount(element(failed));
+    const again = button(root, 'Try again')!;
+    again.focus();
+    await settle(() => again.click());
+    await mount(element(some(4, [...fixture.records, older])), root);
+    expect(focused()).toBe(rows(root).at(-1));
+  });
+
+  it('is left alone when the list grows without being asked', async () => {
+    const root = await mount(element(some(4)));
+    await mount(element(some(4, [...fixture.records, older])), root);
+    expect(focused()).toBe(document.body);
+  });
+
+  it('is not taken from elsewhere when older cleans arrive', async () => {
+    const root = await mount(element(some(4)));
+    await settle(() => button(root, 'Show older')!.click());
+    const other = document.body.appendChild(document.createElement('button'));
+    other.focus();
+    await mount(element(some(4, [...fixture.records, older])), root);
+    expect(focused()).toBe(other);
+  });
+});
+
+describe('history in the card', () => {
+  async function card() {
+    // Nothing confirms the subscriptions, which the card says as it ends them.
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const fake = fakeConnection();
+    const callWS = vi.fn(() => Promise.resolve(full));
+    const hass = fakeHass({
+      connection: fake.connection,
+      callWS: callWS as unknown as ReturnType<typeof fakeHass>['callWS'],
+    });
+    const root = await mount(
+      <Shell
+        hass={hass}
+        entityId={VACUUM}
+        name="Robot"
+        stateText="Charging"
+        panels={PANELS}
+        t={t}
+      />,
+    );
+    const send = (data: HistoryPayload) => settle(() => fake.latest('history').send(data));
+    const limits = () =>
+      fake.subscriptions
+        .map((subscription) => subscription.message.limit)
+        .filter((limit) => limit !== undefined);
+    return { root, fake, callWS, send, limits, debug };
+  }
+
+  const some = (total: number, records = fixture.records) => ({
+    records,
+    total,
+    complete: true,
+  });
+
+  it('asks for 20 more cleans and keeps the list while they load', async () => {
+    const { root, send, limits } = await card();
+    await settle(() => button(root, 'History')!.click());
+    await send(some(30));
+    await settle(() => button(root, 'Show older')!.click());
+    expect(limits()).toEqual([20, 40]);
+    expect(rows(root)).toHaveLength(3);
+    await send(some(3));
+    expect(button(root, 'Show older')).toBeUndefined();
+  });
+
+  it('asks again for older cleans that were rejected', async () => {
+    const { root, fake, send, limits, debug } = await card();
+    await settle(() => button(root, 'History')!.click());
+    await send(some(30));
+    const more = button(root, 'Show older')!;
+    more.focus();
+    await settle(() => more.click());
+    await settle(() => fake.latest('history').reject({ code: 'unavailable' }));
+    expect(button(root, 'Try again')).toBe(more);
+    expect(document.activeElement).toBe(more);
+    await settle(() => more.click());
+    expect(limits()).toEqual([20, 40, 40]);
+    expect(debug).toHaveBeenCalledWith(
+      'roborock-dashboard-card: asking again for %s: %s',
+      'roborock_dashboard/subscribe_history',
+      'the user asked',
+    );
+    // While it is on its way nothing has failed, and the list stays.
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    expect(rows(root)).toHaveLength(3);
+    await settle(() => fake.latest('history').reject({ code: 'unavailable' }));
+    expect(root.querySelector('[role="alert"]')).not.toBeNull();
+    await settle(() => button(root, 'Try again')!.click());
+    await send(some(3));
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    expect(limits()).toEqual([20, 40, 40, 40]);
+  });
+
+  it('opens a clean and keeps it open across tabs', async () => {
+    const { root, fake, callWS, send } = await card();
+    await settle(() => fake.latest('live').send(liveIdle));
+    await send(some(3));
+    await settle(() => button(root, 'Details')!.click());
+    expect(root.querySelector('[aria-current="page"]')?.textContent).toBe('History');
+    expect(callWS).toHaveBeenLastCalledWith({
+      type: 'roborock_dashboard/record',
+      entity_id: VACUUM,
+      record_id: completed.record_id,
+    });
+    expect(root.querySelector('dl')).not.toBeNull();
+    await settle(() => button(root, 'Now')!.click());
+    expect(root.querySelector('dl')).toBeNull();
+    await settle(() => button(root, 'History')!.click());
+    expect(root.querySelector('dl')).not.toBeNull();
+    await settle(() => button(root, 'Back')!.click());
+    expect(rows(root)).toHaveLength(3);
+    expect(document.activeElement).toBe(rows(root)[0]);
+  });
+});

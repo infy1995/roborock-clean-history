@@ -10,6 +10,15 @@ describe('notice', () => {
     expect(root.querySelector('[role="status"]')?.textContent).toBe('Loading…');
   });
 
+  it('tells a missing record from a missing vacuum', async () => {
+    const root = await mount(<ErrorNotice code="not_found" record t={t} />);
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe(
+      'This clean was not found. The vacuum may no longer have it.',
+    );
+    const other = await mount(<ErrorNotice code="unavailable" record t={t} />);
+    expect(other.textContent).toBe(t('notice.unavailable'));
+  });
+
   it.each([
     ['not_found', t('notice.not_found')],
     ['unavailable', t('notice.unavailable')],

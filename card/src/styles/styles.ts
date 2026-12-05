@@ -13,7 +13,7 @@ ha-card {
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
-h2, h3, p, ol {
+h2, h3, p, ol, ul, dl, dd {
   margin: 0;
   padding: 0;
 }
@@ -36,7 +36,7 @@ button {
   font: inherit;
   cursor: pointer;
 }
-button:focus-visible {
+button:focus-visible, li:focus-visible {
   outline: 2px solid var(--primary-color);
   outline-offset: 2px;
 }
@@ -89,7 +89,7 @@ section p {
 h2 + .notice {
   margin-top: 8px;
 }
-ol {
+ol, ul {
   list-style: none;
 }
 .timeline {
@@ -187,5 +187,78 @@ ol {
   border: 0;
   background: var(--primary-color);
   box-shadow: 0 0 0 3px var(--card-background-color), 0 0 0 4px var(--primary-color);
+}
+/* The history: days as headings, a clean per row. */
+.day + .day {
+  margin-top: 16px;
+}
+.day h3 {
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--divider-color);
+}
+.day li {
+  border-bottom: 1px solid var(--divider-color);
+}
+.record {
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  padding: 8px 0;
+  color: var(--primary-text-color);
+  line-height: 21px;
+  text-align: left;
+}
+.record time {
+  color: var(--secondary-text-color);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.record-line {
+  display: block;
+}
+/* An interrupted clean: the diamond of a problem, and the word. */
+.interrupted {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--primary-text-color);
+  font-size: 13px;
+}
+.interrupted::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-left: 1px;
+  background: var(--warning-color);
+  transform: rotate(45deg);
+}
+.history > .notice:first-child:not(:last-child) {
+  margin-bottom: 12px;
+}
+.history > .notice:not(:first-child), .back + .notice {
+  margin-top: 12px;
+}
+.back {
+  margin-top: -8px;
+}
+dl {
+  margin-top: 16px;
+  border-top: 1px solid var(--divider-color);
+}
+dl > div {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  column-gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--divider-color);
+  line-height: 21px;
+}
+dt {
+  color: var(--secondary-text-color);
+  font-size: 13px;
 }
 `;

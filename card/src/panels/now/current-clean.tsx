@@ -1,4 +1,5 @@
 // The clean in progress: where the robot is, the numbers in a sentence and the steps.
+import { useMemo } from 'preact/hooks';
 import type { PanelProps } from '../../card/panels';
 import type { LivePayload } from '../../data/types';
 import { formatTime } from '../../format/dates';
@@ -12,7 +13,7 @@ const RECENT_STEPS = 4;
 
 export function CurrentClean({ data, t, language, live }: PanelProps & { live: LivePayload }) {
   const state = data.stateText ?? DASH;
-  const groups = groupSteps(live.events);
+  const groups = useMemo(() => groupSteps(live.events), [live.events]);
   return (
     <>
       <h2>{roomName(live.room_id, live.rooms, t) ?? state}</h2>

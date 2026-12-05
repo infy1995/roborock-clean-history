@@ -4,9 +4,13 @@ import liveIdle from '../../../../tests/fixtures/websocket/live_idle.json';
 import type { DashboardData, Nav } from '../../card/panels';
 import type { HistoryPayload, LivePayload, RecordSummary, TimelineEvent } from '../../data/types';
 import { dayLabel, formatTime } from '../../format/dates';
+import { groupSteps } from '../../format/steps';
 import { createTranslator } from '../../i18n';
 import { button, mount, settle, texts } from '../../testing/fake-hass';
 import { NowPanel } from '.';
+
+// Watched, not replaced.
+vi.mock('../../format/steps', { spy: true });
 
 const t = createTranslator('en');
 const records = (history as HistoryPayload).records;
@@ -27,6 +31,7 @@ async function show(data: Partial<DashboardData>, nav: Partial<Nav> = {}, langua
         history: list(records),
         stateText: 'Cleaning',
         loadMore: () => {},
+        retryMore: () => {},
         useRecord: () => ({ status: 'loading' }),
         ...data,
       }}
@@ -49,6 +54,30 @@ describe('now panel while cleaning', () => {
       'Cleaning, 14 m² in 18 min, started at 17:31',
     );
     expect(labels(root)).toEqual(['Kitchen, in progress', 'Unknown step (99)']);
+  });
+
+  it('groups the steps only when they change', async () => {
+    const element = (live: LivePayload) => (
+      <NowPanel
+        data={{
+          live: ready(live),
+          history: list(records),
+          stateText: 'Cleaning',
+          loadMore: () => {},
+          retryMore: () => {},
+          useRecord: () => ({ status: 'loading' }),
+        }}
+        nav={{ panel: 'now', recordId: null, available: () => true, open: () => {} }}
+        t={t}
+        language="en"
+      />
+    );
+    vi.mocked(groupSteps).mockClear();
+    const root = await mount(element(active));
+    await mount(element({ ...active, area_m2: 15 }), root);
+    expect(groupSteps).toHaveBeenCalledTimes(1);
+    await mount(element({ ...active, events: [...active.events] }), root);
+    expect(groupSteps).toHaveBeenCalledTimes(2);
   });
 
   it('reveals the earlier steps', async () => {

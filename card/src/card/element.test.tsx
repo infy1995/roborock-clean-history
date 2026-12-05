@@ -17,8 +17,13 @@ async function add(config: object, hass = fakeHass()) {
 const config = { type: `custom:${CARD_TYPE}`, entity: VACUUM };
 
 describe('element', () => {
+  // Removing a card ends subscriptions that nothing confirmed, which it logs.
+  beforeEach(() => {
+    vi.spyOn(console, 'debug').mockImplementation(() => {});
+  });
   afterEach(async () => {
     await settle(() => document.body.replaceChildren());
+    vi.restoreAllMocks();
   });
 
   it('renders an ha-card with its styles in a shadow root', async () => {
@@ -54,7 +59,7 @@ describe('element', () => {
     await settle(() => fake.latest('live').send(liveActive));
     expect(root.querySelector('.name')?.textContent).toBe('Robot');
     expect(root.querySelector('.battery')?.textContent).toBe('Battery 82%');
-    expect(texts(root, 'nav button')).toEqual(['Now']);
+    expect(texts(root, 'nav button')).toEqual(['Now', 'History']);
     expect(root.querySelector('h2')?.textContent).toBe('Kitchen');
     expect(root.querySelector('.summary')?.textContent).toContain('Cleaning, 14 m² in 18 min');
   });
@@ -67,7 +72,7 @@ describe('element', () => {
         element.hass = fakeHass({ connection: fake.connection, language });
       });
     }
-    expect(texts(root, 'nav button')).toEqual(['Teraz']);
+    expect(texts(root, 'nav button')).toEqual(['Teraz', 'Historia']);
     expect(fake.subscriptions).toHaveLength(2);
     expect(element.hass?.language).toBe('pl');
   });

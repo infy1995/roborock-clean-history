@@ -1,7 +1,8 @@
 # Dashboard card
 
-The card shows one vacuum: its name and battery level, and a "Now" panel with
-the current clean or the last one. It only shows; it controls nothing.
+The card shows one vacuum: its name and battery level, a "Now" panel with the
+current clean or the last one, and a "History" panel with the past cleans. It
+only shows; it controls nothing.
 
 ## Adding it
 
@@ -42,8 +43,36 @@ line, and says that it reports no steps (see
 
 The headline is the state of the vacuum, followed by the last clean in the
 [clean history](entities.md#clean-history): the area including repeated passes,
-the duration, the day and the time it ended. While the history is still empty
-the card says so.
+the duration, the day and the time it ended. "Details" opens that clean in the
+history. While the history is still empty the card says so.
+
+## History
+
+The past cleans of the [clean history](entities.md#clean-history), grouped by
+day, the newest first. A row shows the time the clean began, the area including
+repeated passes and the duration, and below them how it was started. Interrupted
+cleans are marked; screen readers hear the result of every clean.
+
+The list starts with the 20 newest cleans, and "Show older" adds 20 more. While
+the history is first being filled, "Loading older cleans" stands above it. If
+older cleans cannot be loaded, the list stays, says that it may be out of date
+and offers "Try again". How many cleans are kept is set in the
+[options](entities.md#options).
+
+Select a clean to see its details:
+
+| Detail | Meaning |
+| --- | --- |
+| Area, Without repeats | The cleaned area including repeated passes, as in the Roborock app, and without them. |
+| Duration, End | The cleaning time and the time of day the clean ended. |
+| Started from, Type, Finish reason | How it was started, what was cleaned and why it ended. |
+| Passes, Mop washes | The number of passes and of mop washes the robot recorded. |
+| Error | The robot error recorded for the clean by name, or "None". |
+
+Above them are the day and time the clean began and whether it was completed or
+interrupted. "Back" returns to the list; the opened clean stays open while you
+look at "Now". A clean that cannot be read right now says so; go back and open
+it again later. The steps of past cleans are not shown yet.
 
 ## Texts and values
 
@@ -53,7 +82,8 @@ the card says so.
 - Room names come from the current map of the vacuum. A room without a name
   there, for example of another floor, is shown by its number ("Room 16").
 - A value the robot did not report shows as "–". A step or a code the card does
-  not know is shown with its number.
+  not know is shown with its number, for example "Unknown (7)".
+- Days and times are those of the time zone of your browser.
 
 ## When there is no data
 
@@ -93,7 +123,7 @@ Settings > Dashboards > Resources.
 
 Features arrive in later versions. Planned, not available yet:
 
-- a history of past cleans in the card, with details and a timeline for each;
+- a timeline of the steps for each past clean;
 - the map of a clean shown from an image entity;
 - statistics and consumables with the reset buttons of the core integration;
 - later, controls (cleaning modes, dock and other settings), each as its own

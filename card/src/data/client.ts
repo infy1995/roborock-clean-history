@@ -38,6 +38,7 @@ function subscribe<T>(
   handlers: Handlers<T>,
 ): () => void {
   let ended = false;
+  let answered = false;
   const subscription = connection.subscribeMessage<T>(
     (payload) => {
       if (!ended) {
@@ -47,13 +48,23 @@ function subscribe<T>(
     message,
     { resubscribe: false },
   );
-  subscription.catch((error: unknown) => {
-    if (!ended) {
-      failed(message.type, error, handlers);
-    }
-  });
+  subscription.then(
+    () => {
+      answered = true;
+    },
+    (error: unknown) => {
+      answered = true;
+      if (!ended) {
+        failed(message.type, error, handlers);
+      }
+    },
+  );
   return () => {
     ended = true;
+    if (!answered) {
+      // It is ended once Home Assistant confirms it; a lost one never is.
+      console.debug('roborock-dashboard-card: ending %s before it was confirmed', message.type);
+    }
     // A rejected subscription has nothing to end.
     subscription.then(
       (unsubscribe) =>
