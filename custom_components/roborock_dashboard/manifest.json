@@ -1,6 +1,7 @@
 {
   "domain": "roborock_dashboard",
   "name": "Roborock Dashboard",
+  "categories": ["appliances_cleaning.cleaning"],
   "codeowners": ["@infy1995"],
   "config_flow": true,
   "dependencies": ["roborock", "http", "frontend", "lovelace", "websocket_api"],

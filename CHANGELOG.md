@@ -22,6 +22,11 @@ changes bump the minor version.
   English and Polish and follows your theme. Choose the vacuum in the card
   editor; a card you added before asks you to do that.
 
+### Changed
+
+- The integration says which Home Assistant category it belongs to
+  (appliances and cleaning), so catalogs such as HACS can list it there.
+
 ## [0.4.2] - 2026-12-04
 
 ### Changed
