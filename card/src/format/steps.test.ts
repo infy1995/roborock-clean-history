@@ -100,26 +100,24 @@ const HIDDEN: [string, Record<string, number>][] = [
   ['will_clean', {}],
 ];
 
-const shown = (events: TimelineEvent[]) => groupSteps(events);
-
 describe('groupSteps', () => {
   it('has no groups for an empty timeline', () => {
-    expect(shown([])).toEqual([]);
+    expect(groupSteps([])).toEqual([]);
   });
 
   it.each(BIG)('starts a group at %s %j', (type, values) => {
     const step = event(type, values);
-    expect(shown([step])).toEqual([{ head: step, steps: [] }]);
+    expect(groupSteps([step])).toEqual([{ head: step, steps: [] }]);
   });
 
   it.each(SMALL)('shows %s %j as a small step', (type, values) => {
     const head = event('task_end');
     const step = event(type, values);
-    expect(shown([head, step])).toEqual([{ head, steps: [step] }]);
+    expect(groupSteps([head, step])).toEqual([{ head, steps: [step] }]);
   });
 
   it.each(HIDDEN)('hides %s %j', (type, values) => {
-    expect(shown([event(type, values)])).toEqual([]);
+    expect(groupSteps([event(type, values)])).toEqual([]);
   });
 
   it('keeps the order of the robot, oldest first', () => {
@@ -131,7 +129,7 @@ describe('groupSteps', () => {
     const resume = event('clean_resume', { '131': 2 });
     const end = event('task_end');
     const events = [attach, start, wash, event('segment_enter'), room, pause, resume, end];
-    expect(shown(events)).toEqual([
+    expect(groupSteps(events)).toEqual([
       { head: null, steps: [attach] },
       { head: start, steps: [wash] },
       { head: room, steps: [pause, resume] },
@@ -142,13 +140,13 @@ describe('groupSteps', () => {
   it.each([0, 1])('shows a fault once, named, with the error %i s before the state', (gap) => {
     const error = { ...event('error', { '311': 38 }), time: 100 - gap };
     const state = { ...event('state_change', { '111': 18, '112': 12 }), time: 100 };
-    expect(shown([error, state])).toEqual([{ head: null, steps: [error] }]);
+    expect(groupSteps([error, state])).toEqual([{ head: null, steps: [error] }]);
   });
 
   it.each([98, 101])('shows both rows when the error at %i is outside the window', (time) => {
     const error = { ...event('error', { '311': 38 }), time };
     const state = { ...event('state_change', { '111': 18, '112': 12 }), time: 100 };
-    expect(shown([error, state])).toEqual([{ head: null, steps: [error, state] }]);
+    expect(groupSteps([error, state])).toEqual([{ head: null, steps: [error, state] }]);
     expect(isWarning(state)).toBe(true);
   });
 
@@ -157,7 +155,7 @@ describe('groupSteps', () => {
     const fault = { ...event('state_change', { '112': 12 }), time: 100 };
     const error = { ...event('error', { '311': 38 }), time: 200 };
     const remote = { ...event('state_change', { '112': 4 }), time: 200 };
-    expect(shown([wash, fault, error, remote])).toEqual([
+    expect(groupSteps([wash, fault, error, remote])).toEqual([
       { head: null, steps: [wash, fault, error, remote] },
     ]);
   });
@@ -168,17 +166,17 @@ describe('groupSteps', () => {
     const room = event('segment_clean_start');
     const petAgain = event('parameter_change', { '221': 3 });
     const events = [quiet, pet, room, event('parameter_change', { '221': 4 }), petAgain];
-    expect(shown(events)).toEqual([
+    expect(groupSteps(events)).toEqual([
       { head: null, steps: [quiet, pet] },
       { head: room, steps: [petAgain] },
     ]);
     // Each call starts over.
-    expect(shown(events)).toEqual(shown(events));
+    expect(groupSteps(events)).toEqual(groupSteps(events));
   });
 
   it('groups the example payload', () => {
     const { events } = live as unknown as LivePayload;
-    expect(shown(events)).toEqual([
+    expect(groupSteps(events)).toEqual([
       { head: events[1], steps: [] },
       { head: events[3], steps: [events[4]] },
     ]);

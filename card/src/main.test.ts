@@ -2,7 +2,24 @@ import manifest from '../../custom_components/roborock_dashboard/manifest.json' 
 
 describe('main', () => {
   const info = vi.spyOn(console, 'info').mockImplementation(() => {});
-  beforeEach(() => vi.resetModules());
+
+  // Each test starts as a fresh page: the registry of jsdom cannot be emptied.
+  beforeEach(() => {
+    vi.resetModules();
+    info.mockClear();
+    const defined = new Map<string, CustomElementConstructor>();
+    vi.stubGlobal('customElements', {
+      get: (name: string) => defined.get(name),
+      define: (name: string, element: CustomElementConstructor) => {
+        if (defined.has(name)) {
+          throw new Error(`${name} is already defined`);
+        }
+        defined.set(name, element);
+      },
+    });
+    window.customCards = undefined;
+  });
+  afterEach(() => vi.unstubAllGlobals());
 
   it('registers the custom element and its entry in the card picker', async () => {
     await import('./main');
@@ -16,10 +33,20 @@ describe('main', () => {
     expect(info).toHaveBeenCalledWith('Roborock Dashboard card %s', manifest.version);
   });
 
-  it('can be loaded twice and keeps the entries of other cards', async () => {
+  it('keeps the entries of other cards', async () => {
     window.customCards = [{ type: 'other', name: 'Other', description: '' }];
     await import('./main');
 
     expect(window.customCards.map((c) => c.type)).toEqual(['other', 'roborock-dashboard-card']);
+  });
+
+  it('can be loaded twice', async () => {
+    await import('./main');
+    const first = customElements.get('roborock-dashboard-card');
+    vi.resetModules();
+    await import('./main');
+
+    expect(customElements.get('roborock-dashboard-card')).toBe(first);
+    expect(info).toHaveBeenCalledTimes(1);
   });
 });

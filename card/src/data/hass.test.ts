@@ -1,5 +1,7 @@
 import { fakeHass, VACUUM } from '../testing/fake-hass';
-import { findVacuum, partsUp, vacuumView } from './hass';
+import { findVacuum, partsUp, vacuumView, watchedEntities, type Hass } from './hass';
+
+const up = (hass: Hass) => partsUp(hass, watchedEntities(hass.entities, VACUUM));
 
 describe('hass', () => {
   it('finds the first vacuum of the Roborock integration', () => {
@@ -57,7 +59,13 @@ describe('hass', () => {
         ...state('sensor.core', '1'),
       },
     });
-    expect(partsUp(hass, VACUUM)).toEqual(['roborock_dashboard', VACUUM, 'sensor.last']);
+    expect(watchedEntities(hass.entities, VACUUM)).toEqual([
+      VACUUM,
+      'sensor.last',
+      'sensor.gone',
+      'event.restored',
+    ]);
+    expect(up(hass)).toEqual(['roborock_dashboard', VACUUM, 'sensor.last']);
   });
 
   it('counts no entities for a vacuum without a device', () => {
@@ -68,6 +76,6 @@ describe('hass', () => {
       },
       states: { 'sensor.loose': { entity_id: 'sensor.loose', state: '1', attributes: {} } },
     });
-    expect(partsUp(hass, VACUUM)).toEqual([]);
+    expect(up(hass)).toEqual([]);
   });
 });

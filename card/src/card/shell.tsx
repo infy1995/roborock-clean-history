@@ -41,7 +41,10 @@ export function Shell(props: {
     available,
     open: (panel, recordId) => {
       if (available(panel)) {
-        setPosition({ panel, recordId: recordId ?? null });
+        setPosition((old) => ({
+          panel,
+          recordId: recordId === undefined ? old.recordId : recordId,
+        }));
       }
     },
   };

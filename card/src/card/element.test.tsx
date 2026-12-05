@@ -17,8 +17,13 @@ async function add(config: object, hass = fakeHass()) {
 const config = { type: `custom:${CARD_TYPE}`, entity: VACUUM };
 
 describe('element', () => {
+  // Removing a card ends subscriptions that nothing confirmed, which it logs.
+  beforeEach(() => {
+    vi.spyOn(console, 'debug').mockImplementation(() => {});
+  });
   afterEach(async () => {
     await settle(() => document.body.replaceChildren());
+    vi.restoreAllMocks();
   });
 
   it('renders an ha-card with its styles in a shadow root', async () => {

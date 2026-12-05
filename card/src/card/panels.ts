@@ -24,8 +24,11 @@ export interface Nav {
   recordId: number | null;
   /** Whether the card has the panel. */
   available(panel: PanelId): boolean;
-  /** Shows a panel, optionally at a record; nothing happens without the panel. */
-  open(panel: PanelId, recordId?: number): void;
+  /**
+   * Shows a panel; nothing happens without the panel. A record id opens that
+   * record, null closes the opened one, and without the argument it stays.
+   */
+  open(panel: PanelId, recordId?: number | null): void;
 }
 
 export interface PanelProps {

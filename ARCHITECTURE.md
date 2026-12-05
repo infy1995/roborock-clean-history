@@ -196,20 +196,24 @@ its entity changes, also one that is not confirmed yet.
 
 The card renews its subscriptions itself (`resubscribe: false`): the
 connection of Home Assistant would renew them, but drops one that is rejected,
-as happens while Home Assistant starts, without telling the card. A hook asks
-again, without timers:
+as happens while Home Assistant starts, without telling the card. It also
+neither rejects nor sends again a subscription that was on its way when it was
+lost. A hook asks again, without timers:
 
-- when the connection fires `ready` (it is back): for a subscription, and for a
-  record whose read failed;
+- each time the connection fires `ready` (it is back): for a subscription,
+  whether it has answered or not, and for a record whose read failed (a read on
+  its way is rejected by the lost connection);
 - when a request failed and a part of the integration comes up in `hass`: the
   component in `hass.config.components`, or the vacuum entity or one of the
   integration's entities on its device leaving `unavailable`. Each such sign
   gives one more try, also one that arrived while the request was on its way.
 
-Data, or the error, stays until the new answer. A working subscription is only
-renewed after `ready`; across a reload of the integration the server moves it to
-the new manager ([docs/websocket.md](docs/websocket.md#reloads)). A record that
-was read is not read again.
+Data, or the error, stays until the new answer. If a larger history limit is
+rejected, the shorter list stays and the result carries the code as
+`moreError`. A working subscription is only renewed after `ready`; across a
+reload of the integration the server moves it to the new manager
+([docs/websocket.md](docs/websocket.md#reloads)). A record that was read is not
+read again.
 
 Rules of the card:
 

@@ -1,6 +1,6 @@
 // The steps of a clean as a vertical time line, newest first: each big step with
 // the small ones under it.
-import { useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { TimelineEvent } from '../data/types';
 import { formatTime } from '../format/dates';
 import { eventLabel, roomName, stepDetail } from '../format/labels';
@@ -52,6 +52,18 @@ function Step({
 // `currentRoom` defaults to null, which no room number of an event equals.
 export function Timeline({ groups, rooms, t, currentRoom = null, recent }: TimelineProps) {
   const [all, setAll] = useState(false);
+  const list = useRef<HTMLOListElement>(null);
+  // "Show earlier" removes itself; the focus goes on to what it revealed: the
+  // first older group, or without one the first older step of the only group.
+  useLayoutEffect(() => {
+    if (all) {
+      const items = list.current!.children;
+      const target = (items[1] ??
+        items[0].querySelectorAll(':scope > ol > li')[recent!]) as HTMLElement;
+      target.tabIndex = -1;
+      target.focus();
+    }
+  }, [all]);
   const current = groups
     .map((group) => group.head)
     .filter((head) => head?.type === 'segment_clean_start' && head.values['2'] === currentRoom)
@@ -68,7 +80,7 @@ export function Timeline({ groups, rooms, t, currentRoom = null, recent }: Timel
 
   return (
     <>
-      <ol class="timeline">
+      <ol class="timeline" ref={list}>
         {shown.map(({ head, steps, index }) => {
           const small = steps
             .map((event, position) => ({ event, position }))

@@ -42,6 +42,12 @@ describe('i18n', () => {
     expect(hasMessage('toString')).toBe(false);
   });
 
+  it('has one Polish word for passes', () => {
+    const t = createTranslator('pl');
+    expect(t('details.passes')).toBe('Przejścia');
+    expect(t('detail.passes', { value: 2 })).toBe('przejścia: 2');
+  });
+
   it('holds the wording of the design', () => {
     const t = createTranslator('pl');
     expect(

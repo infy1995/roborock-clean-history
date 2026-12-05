@@ -38,18 +38,26 @@ export function findVacuum(hass: Hass): string | undefined {
 const DOMAIN = 'roborock_dashboard';
 
 /**
- * What of the integration is up for a vacuum: the loaded component, and those
- * of the vacuum entity and the integration's entities on its device that are not
- * unavailable. Something new in this list is the sign that a command which
- * failed may work now. The component alone is not enough: it counts as loaded
- * while its setup is still being retried.
+ * The entities whose state tells about the integration for a vacuum: the vacuum
+ * entity and the integration's entities on its device. It reads the whole
+ * registry, so keep the result while `entities` is the same.
  */
-export function partsUp(hass: Hass, entityId: string): string[] {
-  const device = hass.entities[entityId]?.device_id;
-  const own = Object.values(hass.entities).filter(
+export function watchedEntities(entities: Hass['entities'], entityId: string): string[] {
+  const device = entities[entityId]?.device_id;
+  const own = Object.values(entities).filter(
     ({ platform, device_id }) => platform === DOMAIN && device && device_id === device,
   );
-  const up = [entityId, ...own.map((entry) => entry.entity_id)].filter((id) => {
+  return [entityId, ...own.map((entry) => entry.entity_id)];
+}
+
+/**
+ * What of the integration is up for a vacuum: the loaded component, and those
+ * of the watched entities that are not unavailable. Something new in this list
+ * is the sign that a command which failed may work now. The component alone is
+ * not enough: it counts as loaded while its setup is still being retried.
+ */
+export function partsUp(hass: Hass, watched: string[]): string[] {
+  const up = watched.filter((id) => {
     const state = hass.states[id]?.state;
     return state !== undefined && state !== 'unavailable';
   });

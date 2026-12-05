@@ -20,6 +20,7 @@ function History({ data, nav }: PanelProps) {
       </p>
       <button onClick={data.loadMore}>more</button>
       <button onClick={() => nav.open('now')}>back</button>
+      <button onClick={() => nav.open('history', null)}>close</button>
     </div>
   );
 }
@@ -86,6 +87,17 @@ describe('shell', () => {
     expect(root.textContent).toContain('history 7');
   });
 
+  it('keeps the opened record across tabs until it is closed', async () => {
+    const { root } = await show(both);
+    await settle(() => button(root, 'details')!.click());
+    await settle(() => button(root, 'Now')!.click());
+    expect(root.textContent).toContain('now true 7');
+    await settle(() => button(root, 'History')!.click());
+    expect(root.textContent).toContain('history 7');
+    await settle(() => button(root, 'close')!.click());
+    expect(root.textContent).toContain('history null');
+  });
+
   it('stays when asked for a panel it does not have', async () => {
     const { root } = await show(both.slice(0, 1));
     await settle(() => button(root, 'details')!.click());
@@ -93,6 +105,8 @@ describe('shell', () => {
   });
 
   it('asks for 20 more cleans at a time, up to 1000', async () => {
+    // Nothing confirms the subscriptions, which the card says as it ends them.
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
     const { root, fake } = await show(both);
     expect(fake.latest('history').message.limit).toBe(20);
     await settle(() => button(root, 'History')!.click());
@@ -102,6 +116,7 @@ describe('shell', () => {
       await settle(() => button(root, 'more')!.click());
     }
     expect(fake.latest('history').message.limit).toBe(1000);
+    debug.mockRestore();
   });
 
   it('shows the battery the live data reports, and a dash without one', async () => {

@@ -1,7 +1,7 @@
 // The data of one vacuum as Preact hooks. Home Assistant replaces `hass` on
 // every state change, so nothing here depends on the object itself: only on its
 // connection, on what is asked for and on the signs that asking again is due.
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   RECORD,
   requestRecord,
@@ -11,12 +11,20 @@ import {
   subscribeLive,
   type Handlers,
 } from './client';
-import { partsUp, type Hass } from './hass';
+import { partsUp, watchedEntities, type Hass } from './hass';
 import type { HistoryPayload, LivePayload, RecordPayload } from './types';
 
 export type Loadable<T> =
   | { status: 'loading' }
-  | { status: 'ready'; data: T }
+  | {
+      status: 'ready';
+      data: T;
+      /**
+       * Set if a request for more than `data` holds, such as a larger history
+       * limit, was rejected with this code. `data` is the smaller answer.
+       */
+      moreError?: string;
+    }
   | { status: 'error'; code: string };
 
 const LOADING = { status: 'loading' } as const;
@@ -37,7 +45,11 @@ function useSignals(hass: Hass, entityId: string): Signals {
     connection.addEventListener('ready', ready);
     return () => connection.removeEventListener('ready', ready);
   }, [connection]);
-  const parts = partsUp(hass, entityId);
+  const watched = useMemo(
+    () => watchedEntities(hass.entities, entityId),
+    [hass.entities, entityId],
+  );
+  const parts = partsUp(hass, watched);
   const seen = useRef({ parts, arrivals: 0 });
   if (parts.some((part) => !seen.current.parts.includes(part))) {
     seen.current.arrivals += 1;
@@ -58,55 +70,103 @@ interface Request<T> {
   start(handlers: Handlers<T>): () => void;
 }
 
+type Answer<T> = Exclude<Loadable<T>, { status: 'loading' }>;
+
+/** An answer, what it answers and the signals as they were when it was asked. */
+interface Held<T> extends Signals {
+  connection: object;
+  subject: string;
+  detail: number;
+  attempt: number;
+  value: Answer<T>;
+  /** The detail that the data of a ready value was asked with. */
+  dataDetail: number;
+}
+
+/** The code of the rejection an answer reports, if it reports one. */
+function rejection<T>(value: Answer<T>): string | undefined {
+  return value.status === 'error' ? value.code : value.moreError;
+}
+
 /**
  * Runs a request while the component lives and starts it anew when the
- * connection, the subject or the detail changes. It also asks again, once per
- * sign: after the connection returned, for a subscription or a failed request;
- * after a part of the integration came up, for a failed request. Data and errors
- * of the same subject stay until the new answer, except an error while another
- * detail loads.
+ * connection, the subject or the detail changes. It also asks again:
+ *
+ * - a subscription, each time the connection returned, answered or not: a lost
+ *   connection ends it without a word, also while it is on its way;
+ * - a rejected request, once per answer, if the connection returned or a part of
+ *   the integration came up since it was sent.
+ *
+ * Data and errors of the same subject stay until the new answer, except an error
+ * while another detail loads. A rejected request for a larger detail keeps the
+ * data of the smaller one and reports the code as `moreError`.
  */
 function useLoadable<T>(hass: Hass, entityId: string, request: Request<T>): Loadable<T> {
   const { connection } = hass;
   const { command, subject, detail, standing } = request;
   const signals = useSignals(hass, entityId);
   const [attempt, setAttempt] = useState(0);
-  // The last answer, with the signals as they were when it was asked for.
-  const [held, setHeld] = useState<
-    (Signals & { connection: object; subject: string; detail: number; value: Loadable<T> }) | null
-  >(null);
+  const [held, setHeld] = useState<Held<T> | null>(null);
+  // The signals as they were when the latest request was sent.
+  const sent = useRef(signals);
   useEffect(() => {
-    const hold = (value: Loadable<T>) =>
-      setHeld({ ...signals, connection, subject, detail, value });
+    sent.current = signals;
+    const asked = { ...signals, connection, subject, detail, attempt };
     return request.start({
-      data: (data) => hold({ status: 'ready', data }),
-      error: (code) => hold({ status: 'error', code }),
+      data: (data) => setHeld({ ...asked, value: { status: 'ready', data }, dataDetail: detail }),
+      error: (code) =>
+        setHeld((old) => {
+          if (
+            old?.connection === connection &&
+            old.subject === subject &&
+            old.value.status === 'ready' &&
+            old.dataDetail < detail
+          ) {
+            console.debug(
+              'roborock-dashboard-card: keeping the shorter list, a longer one failed: %s',
+              code,
+            );
+            const value = { status: 'ready' as const, data: old.value.data, moreError: code };
+            return { ...asked, value, dataDetail: old.dataDetail };
+          }
+          return { ...asked, value: { status: 'error', code }, dataDetail: detail };
+        }),
     });
   }, [connection, subject, detail, attempt]);
 
   const same = held !== null && held.connection === connection && held.subject === subject;
   const answered = same && held.detail === detail;
-  const failed = answered && held.value.status === 'error';
-  const cause = !answered
-    ? null
-    : (standing || failed) && signals.reconnects > held.reconnects
+  // The rejected answer to the latest request; null while one is on its way.
+  const failure =
+    answered && held.attempt === attempt && rejection(held.value) !== undefined ? held : null;
+  useEffect(() => {
+    const returned =
+      (standing && signals.reconnects > sent.current.reconnects) ||
+      (failure !== null && signals.reconnects > failure.reconnects);
+    const cause = returned
       ? 'the connection returned'
-      : failed && signals.arrivals > held.arrivals
+      : failure !== null && signals.arrivals > failure.arrivals
         ? 'the integration came up'
         : null;
-  // The answer that is out of date; each one is replaced once.
-  const outdated = cause ? held : null;
-  useEffect(() => {
-    if (outdated) {
+    if (cause) {
       console.debug('roborock-dashboard-card: asking again for %s: %s', command, cause);
       setAttempt((count) => count + 1);
     }
-  }, [outdated]);
+  }, [signals.reconnects, signals.arrivals, failure]);
 
   if (!same) {
     return LOADING;
   }
-  return answered || held.value.status === 'ready' ? held.value : LOADING;
+  if (answered) {
+    return held.value;
+  }
+  if (held.value.status !== 'ready') {
+    return LOADING;
+  }
+  // What failed for another detail says nothing about the one on its way.
+  return held.value.moreError === undefined
+    ? held.value
+    : { status: 'ready', data: held.value.data };
 }
 
 export function useLive(hass: Hass, entityId: string): Loadable<LivePayload> {
@@ -120,7 +180,10 @@ export function useLive(hass: Hass, entityId: string): Loadable<LivePayload> {
   });
 }
 
-/** The newest `limit` cleans; the old list stays while a new limit loads. */
+/**
+ * The newest `limit` cleans. The old list stays while a new limit loads, and,
+ * with `moreError`, if a larger one is rejected.
+ */
 export function useHistory(hass: Hass, entityId: string, limit: number): Loadable<HistoryPayload> {
   const { connection } = hass;
   return useLoadable(hass, entityId, {
