@@ -26,6 +26,8 @@ changes bump the minor version.
 
 - The integration says which Home Assistant category it belongs to
   (appliances and cleaning), so catalogs such as HACS can list it there.
+- The installation steps no longer ask for a restart after the first download;
+  Home Assistant asks for one with a repair after an update.
 
 ## [0.4.2] - 2026-12-04
 
