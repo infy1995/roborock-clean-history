@@ -1,0 +1,113 @@
+// The texts of rooms, errors and timeline steps. A code without a text is shown
+// as its number.
+import type { TimelineEvent } from '../data/types';
+import { hasMessage, type Translate } from '../i18n';
+// The names of python-roborock's `RoborockErrorCode`, keyed by code.
+import errorCodes from './error_codes.json';
+import { isFailedWash } from './steps';
+import { DASH } from './values';
+
+const ERROR_NAMES: Record<string, string> = errorCodes;
+
+/** The name of a room, or its number if the map has no name for it. */
+export function roomName(
+  id: number | null,
+  rooms: Record<string, string>,
+  t: Translate,
+): string | null {
+  if (id === null) {
+    return null;
+  }
+  return rooms[String(id)] || t('format.room', { id });
+}
+
+export function errorName(code: number, t: Translate): string {
+  const key = `error.${ERROR_NAMES[String(code)]}`;
+  return hasMessage(key) ? t(key) : t('step.robot_error', { code });
+}
+
+/** The error of a clean record; 0 reads as none. */
+export function formatError(error: number | null, t: Translate): string {
+  return error === null ? DASH : errorName(error, t);
+}
+
+export function eventLabel(
+  event: TimelineEvent,
+  rooms: Record<string, string>,
+  t: Translate,
+): string {
+  const { type, values } = event;
+  const room = roomName(values['2'] ?? null, rooms, t);
+  switch (type) {
+    case 'segment_clean_start':
+      if (room !== null) return t('step.room_start', { room });
+      break;
+    case 'segment_clean_end':
+      if (room !== null) return t('step.room_end', { room });
+      break;
+    case 'segment_enter':
+    case 'segment_skipped':
+      if (room !== null) return t('step.with_room', { label: t(`event.${type}`), room });
+      break;
+    case 'error':
+      if (values['311']) return errorName(values['311'], t);
+      break;
+    case 'mop_wash_end':
+      if (isFailedWash(event)) {
+        const code = values['531'];
+        const key = `wash_end_reason.${code}`;
+        const reason = hasMessage(key) ? t(key) : t('format.code', { code });
+        return t('step.mop_wash_failed', { reason });
+      }
+      break;
+    case 'state_change':
+      if (values['112'] === 10) return t('step.paused');
+      break;
+    case 'parameter_change':
+      if (values['221'] === 3) return t('step.pet_deep_clean');
+      if (values['221'] === 4) return t('step.quiet_suction');
+      break;
+  }
+  const key = `event.${type}`;
+  return type !== 'unknown' && hasMessage(key)
+    ? t(key)
+    : t('step.unknown', { code: event.raw_type });
+}
+
+/** The text of a value of a field, or its number. */
+function valueText(group: string, code: number, t: Translate): string {
+  const key = `${group}.${code}`;
+  return hasMessage(key) ? t(key) : String(code);
+}
+
+const ROOM_SETTINGS = [
+  ['3', 'suction'],
+  ['4', 'water'],
+  ['5', 'route'],
+] as const;
+
+function roomSettings({ values }: TimelineEvent, t: Translate): string | null {
+  const parts = ROOM_SETTINGS.filter(([field]) => values[field] !== undefined).map(
+    ([field, name]) => t(`detail.${name}`, { value: valueText(name, values[field], t) }),
+  );
+  if (values['6'] !== undefined) {
+    parts.push(t('detail.passes', { value: values['6'] }));
+  }
+  const text = parts.join(', ');
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : null;
+}
+
+/** The line under a step: the mode of a dock action or the settings of a room. */
+export function stepDetail(event: TimelineEvent, t: Translate): string | null {
+  const { type, values } = event;
+  if (type === 'segment_clean_start') {
+    return roomSettings(event, t);
+  }
+  if (type === 'mop_wash_start' && values['521'] !== undefined) {
+    return valueText('wash_mode', values['521'], t);
+  }
+  if (type === 'dust_collection_start' && values['541'] !== undefined) {
+    return valueText('dust_mode', values['541'], t);
+  }
+  return null;
+}

@@ -1,0 +1,153 @@
+import live from '../../../tests/fixtures/websocket/live_active.json';
+import type { LivePayload, TimelineEvent } from '../data/types';
+import { groupSteps, isWarning } from './steps';
+
+let clock = 0;
+
+function event(type: string, values: Record<string, number> = {}): TimelineEvent {
+  clock += 1;
+  return { time: clock, type, raw_type: 0, values };
+}
+
+const BIG: [string, Record<string, number>][] = [
+  ['clean_start', { '252': 1 }],
+  ['clean_start', { '252': 2 }],
+  ['clean_start', { '252': 3 }],
+  ['segment_clean_start', { '2': 16 }],
+  ['carpet_first', { '7': 1 }],
+  ['supplement_clean_start', { '611': 5 }],
+  ['task_end', {}],
+];
+
+const SMALL: [string, Record<string, number>][] = [
+  ['mop_wash_start', {}],
+  ['dust_collection_start', {}],
+  ['mop_attach', {}],
+  ['mop_detach', {}],
+  ['mop_change_end', {}],
+  ['parameter_set', {}],
+  ['carpet_mop_lift', {}],
+  ['carpet_chassis_lift', {}],
+  ['segment_skipped', {}],
+  ['tidy_up', { '641': 2 }],
+  ['object_move', { '651': 2 }],
+  ['error', { '311': 38 }],
+  ['clean_resume', { '131': 1 }],
+  ['clean_resume', { '131': 2 }],
+  ['clean_resume', { '131': 7 }],
+  ['clean_resume', { '131': 16 }],
+  ['state_change', { '112': 10 }],
+  ['parameter_change', { '221': 3 }],
+  ['parameter_change', { '221': 4 }],
+  ['mop_wash_end', { '531': 10 }],
+  ['mop_wash_end', { '531': -1 }],
+  ['unknown', {}],
+  ['from_the_future', {}],
+];
+
+const HIDDEN: [string, Record<string, number>][] = [
+  ['clean_start', {}],
+  ['clean_start', { '252': 0 }],
+  ['clean_start', { '252': 4 }],
+  ['carpet_first', {}],
+  ['carpet_first', { '7': 2 }],
+  ['supplement_clean_start', {}],
+  ['supplement_clean_start', { '611': 1 }],
+  ['supplement_clean_end', {}],
+  ['segment_enter', { '2': 16 }],
+  ['segment_clean_end', { '2': 16 }],
+  ['tidy_up', {}],
+  ['tidy_up', { '641': 1 }],
+  ['object_move', {}],
+  ['object_move', { '651': 1 }],
+  ['clean_resume', {}],
+  ['clean_resume', { '131': 14 }],
+  ['state_change', {}],
+  ['state_change', { '112': 18 }],
+  ['parameter_change', {}],
+  ['parameter_change', { '221': 0 }],
+  ['parameter_change', { '222': 4 }],
+  ['mop_wash_end', {}],
+  ['mop_wash_end', { '531': 0 }],
+  ['mop_wash_check', {}],
+  ['dust_collection_check', {}],
+  ['return_to_self_clean', {}],
+  ['will_clean', {}],
+];
+
+const shown = (events: TimelineEvent[]) => groupSteps(events);
+
+describe('groupSteps', () => {
+  it('has no groups for an empty timeline', () => {
+    expect(shown([])).toEqual([]);
+  });
+
+  it.each(BIG)('starts a group at %s %j', (type, values) => {
+    const step = event(type, values);
+    expect(shown([step])).toEqual([{ head: step, steps: [] }]);
+  });
+
+  it.each(SMALL)('shows %s %j as a small step', (type, values) => {
+    const head = event('task_end');
+    const step = event(type, values);
+    expect(shown([head, step])).toEqual([{ head, steps: [step] }]);
+  });
+
+  it.each(HIDDEN)('hides %s %j', (type, values) => {
+    expect(shown([event(type, values)])).toEqual([]);
+  });
+
+  it('keeps the order of the robot, oldest first', () => {
+    const attach = event('mop_attach');
+    const start = event('clean_start', { '252': 3 });
+    const wash = event('mop_wash_start');
+    const room = event('segment_clean_start', { '2': 16 });
+    const pause = event('state_change', { '112': 10 });
+    const resume = event('clean_resume', { '131': 2 });
+    const end = event('task_end');
+    const events = [attach, start, wash, event('segment_enter'), room, pause, resume, end];
+    expect(shown(events)).toEqual([
+      { head: null, steps: [attach] },
+      { head: start, steps: [wash] },
+      { head: room, steps: [pause, resume] },
+      { head: end, steps: [] },
+    ]);
+  });
+
+  it('shows the lowered suction only the first time, the pet cleaning always', () => {
+    const quiet = event('parameter_change', { '221': 4 });
+    const pet = event('parameter_change', { '221': 3 });
+    const room = event('segment_clean_start');
+    const petAgain = event('parameter_change', { '221': 3 });
+    const events = [quiet, pet, room, event('parameter_change', { '221': 4 }), petAgain];
+    expect(shown(events)).toEqual([
+      { head: null, steps: [quiet, pet] },
+      { head: room, steps: [petAgain] },
+    ]);
+    // Each call starts over.
+    expect(shown(events)).toEqual(shown(events));
+  });
+
+  it('groups the example payload', () => {
+    const { events } = live as unknown as LivePayload;
+    expect(shown(events)).toEqual([
+      { head: events[1], steps: [] },
+      { head: events[3], steps: [events[4]] },
+    ]);
+  });
+});
+
+describe('isWarning', () => {
+  it('marks errors, failed mop washes and skipped rooms', () => {
+    expect(isWarning(event('error'))).toBe(true);
+    expect(isWarning(event('mop_wash_end', { '531': 10 }))).toBe(true);
+    expect(isWarning(event('segment_skipped'))).toBe(true);
+  });
+
+  it('leaves other steps alone', () => {
+    expect(isWarning(event('mop_wash_end', { '531': 0 }))).toBe(false);
+    expect(isWarning(event('mop_wash_end'))).toBe(false);
+    expect(isWarning(event('mop_wash_start', { '531': 10 }))).toBe(false);
+    expect(isWarning(event('unknown'))).toBe(false);
+  });
+});

@@ -15,6 +15,8 @@ changes bump the minor version.
   room names from the current map (`rooms`), and
   `roborock_dashboard/subscribe_history` pushes clean history updates on every
   change.
+- Groundwork for the dashboard card: its texts in English and Polish and the
+  grouping of cleaning steps. The card on the dashboard does not use them yet.
 
 ## [0.4.2] - 2026-12-04
 
