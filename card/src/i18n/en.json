@@ -6,7 +6,7 @@
   "notice.loading": "Loading…",
   "notice.choose_vacuum": "Choose a vacuum in the card editor.",
   "notice.entity_missing": "{entity} was not found. Choose another vacuum in the card editor.",
-  "notice.not_found": "Roborock Dashboard does not know this vacuum. Choose a vacuum of the Roborock integration in the card editor.",
+  "notice.not_found": "Roborock Dashboard has no data for this vacuum yet. If this message stays, choose a vacuum of the Roborock integration in the card editor.",
   "notice.unavailable": "The data is not available right now. Try again later.",
   "notice.failed": "The data could not be loaded ({code}). Reload the page.",
   "now.summary": "{state}, {area} in {duration}, started at {time}",

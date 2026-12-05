@@ -192,8 +192,24 @@ Data goes one way: `element` checks the configuration and the entity, `shell`
 takes the live clean and the history from the hooks and hands them to the open
 panel. A hook subscribes once per connection and entity, however often Home
 Assistant replaces `hass`, and ends the subscription when the card is removed or
-its entity changes, also one that is not confirmed yet. The connection of Home
-Assistant renews subscriptions after it was lost.
+its entity changes, also one that is not confirmed yet.
+
+The card renews its subscriptions itself (`resubscribe: false`): the
+connection of Home Assistant would renew them, but drops one that is rejected,
+as happens while Home Assistant starts, without telling the card. A hook asks
+again, without timers:
+
+- when the connection fires `ready` (it is back): for a subscription, and for a
+  record whose read failed;
+- when a request failed and a part of the integration comes up in `hass`: the
+  component in `hass.config.components`, or the vacuum entity or one of the
+  integration's entities on its device leaving `unavailable`. Each such sign
+  gives one more try, also one that arrived while the request was on its way.
+
+Data, or the error, stays until the new answer. A working subscription is only
+renewed after `ready`; across a reload of the integration the server moves it to
+the new manager ([docs/websocket.md](docs/websocket.md#reloads)). A record that
+was read is not read again.
 
 Rules of the card:
 

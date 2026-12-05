@@ -6,7 +6,7 @@
   "notice.loading": "Wczytywanie…",
   "notice.choose_vacuum": "Wybierz robota w edytorze karty.",
   "notice.entity_missing": "Nie znaleziono {entity}. Wybierz innego robota w edytorze karty.",
-  "notice.not_found": "Roborock Dashboard nie obsługuje tego robota. Wybierz w edytorze karty robota z integracji Roborock.",
+  "notice.not_found": "Roborock Dashboard nie ma jeszcze danych tego robota. Jeśli ten komunikat nie znika, wybierz w edytorze karty robota z integracji Roborock.",
   "notice.unavailable": "Dane są teraz niedostępne. Spróbuj ponownie później.",
   "notice.failed": "Nie udało się wczytać danych ({code}). Odśwież stronę.",
   "now.summary": "{state}, {area} w {duration}, start o {time}",

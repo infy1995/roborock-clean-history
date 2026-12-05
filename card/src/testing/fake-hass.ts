@@ -6,6 +6,7 @@ import type { Hass, HassConnection } from '../data/hass';
 
 export interface FakeSubscription {
   message: Record<string, unknown>;
+  options: { resubscribe?: boolean } | undefined;
   unsubscribe: ReturnType<typeof vi.fn<() => Promise<void>>>;
   /** Home Assistant confirms the subscription. */
   accept(): void;
@@ -16,12 +17,24 @@ export interface FakeSubscription {
 
 export function fakeConnection() {
   const subscriptions: FakeSubscription[] = [];
+  const readyListeners = new Set<() => void>();
   const connection: HassConnection = {
-    subscribeMessage<T>(callback: (message: T) => void, message: object) {
+    addEventListener: (_type, listener) => {
+      readyListeners.add(listener);
+    },
+    removeEventListener: (_type, listener) => {
+      readyListeners.delete(listener);
+    },
+    subscribeMessage<T>(
+      callback: (message: T) => void,
+      message: object,
+      options?: { resubscribe?: boolean },
+    ) {
       const unsubscribe = vi.fn<() => Promise<void>>(() => Promise.resolve());
       return new Promise<() => Promise<void>>((resolve, reject) => {
         subscriptions.push({
           message: message as Record<string, unknown>,
+          options,
           unsubscribe,
           accept: () => resolve(unsubscribe),
           reject,
@@ -38,7 +51,9 @@ export function fakeConnection() {
     const type = `roborock_dashboard/subscribe_${command}`;
     return subscriptions.filter((s) => s.message.type === type).at(-1)!;
   };
-  return { connection, subscriptions, latest };
+  /** The connection came back after it was lost. */
+  const reconnect = () => readyListeners.forEach((listener) => listener());
+  return { connection, subscriptions, latest, reconnect, readyListeners };
 }
 
 export const VACUUM = 'vacuum.robot';
@@ -49,6 +64,7 @@ export function fakeHass(overrides: Partial<Hass> = {}): Hass {
       [VACUUM]: { entity_id: VACUUM, state: 'cleaning', attributes: { friendly_name: 'Robot' } },
     },
     entities: { [VACUUM]: { entity_id: VACUUM, platform: 'roborock' } },
+    config: { components: ['roborock_dashboard'] },
     language: 'en',
     formatEntityState: ({ state }) => state.charAt(0).toUpperCase() + state.slice(1),
     callWS: vi.fn() as Hass['callWS'],

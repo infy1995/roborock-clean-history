@@ -2,9 +2,9 @@
 import type { Hass, HassConnection } from './hass';
 import type { HistoryPayload, LivePayload, RecordPayload } from './types';
 
-const SUBSCRIBE_LIVE = 'roborock_dashboard/subscribe_live';
-const SUBSCRIBE_HISTORY = 'roborock_dashboard/subscribe_history';
-const RECORD = 'roborock_dashboard/record';
+export const SUBSCRIBE_LIVE = 'roborock_dashboard/subscribe_live';
+export const SUBSCRIBE_HISTORY = 'roborock_dashboard/subscribe_history';
+export const RECORD = 'roborock_dashboard/record';
 
 export interface Handlers<T> {
   data(payload: T): void;
@@ -27,6 +27,10 @@ function failed(command: string, error: unknown, handlers: Handlers<never>): voi
  * Subscribes until the returned function is called, which also ends a
  * subscription that Home Assistant has not confirmed yet. Nothing is delivered
  * after that.
+ *
+ * The connection is told not to renew the subscription after it was lost: a
+ * renewal that Home Assistant rejects, as it does while the integration is not
+ * loaded yet, would be dropped without a word. The hooks subscribe anew.
  */
 function subscribe<T>(
   connection: HassConnection,
@@ -34,11 +38,15 @@ function subscribe<T>(
   handlers: Handlers<T>,
 ): () => void {
   let ended = false;
-  const subscription = connection.subscribeMessage<T>((payload) => {
-    if (!ended) {
-      handlers.data(payload);
-    }
-  }, message);
+  const subscription = connection.subscribeMessage<T>(
+    (payload) => {
+      if (!ended) {
+        handlers.data(payload);
+      }
+    },
+    message,
+    { resubscribe: false },
+  );
   subscription.catch((error: unknown) => {
     if (!ended) {
       failed(message.type, error, handlers);

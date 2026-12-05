@@ -59,7 +59,12 @@ the card says so.
 
 The card says what is wrong: no vacuum chosen, an entity that does not exist or
 is not a vacuum of the Roborock integration, or data that could not be loaded.
-After a message about data that could not be loaded, reload the browser page.
+
+After a lost connection or a restart of Home Assistant the card asks for its
+data again by itself, and once more when the integration has finished loading.
+Until then it may show the last data it had or say that there is none yet. If a
+message about missing data stays, reload the browser page.
+
 The [troubleshooting page](troubleshooting.md#the-card) lists what the card
 writes to the browser console.
 

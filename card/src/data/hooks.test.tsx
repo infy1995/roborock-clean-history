@@ -143,6 +143,201 @@ describe('useLive', () => {
   });
 });
 
+/** A hass in which the integration is loaded, or is still missing. */
+function dashboard(connection: Hass['connection'], loaded: boolean, others: string[] = []) {
+  const base = fakeHass({ connection });
+  const sensor = 'sensor.timeline';
+  return fakeHass({
+    connection,
+    config: { components: loaded ? ['websocket_api', 'roborock_dashboard'] : ['websocket_api'] },
+    entities: {
+      [VACUUM]: { entity_id: VACUUM, platform: 'roborock', device_id: 'one' },
+      [sensor]: { entity_id: sensor, platform: 'roborock_dashboard', device_id: 'one' },
+    },
+    states: {
+      ...base.states,
+      [sensor]: { entity_id: sensor, state: loaded ? '3' : 'unavailable', attributes: {} },
+      ...Object.fromEntries(
+        others.map((id) => [id, { entity_id: id, state: '1', attributes: {} }]),
+      ),
+    },
+  });
+}
+
+describe('recovery', () => {
+  const CONNECTION_LOST = 3;
+  const asking = (cause: string, command = 'roborock_dashboard/subscribe_live') => [
+    'roborock-dashboard-card: asking again for %s: %s',
+    command,
+    cause,
+  ];
+
+  it('renews subscriptions itself instead of leaving it to the connection', async () => {
+    const fake = fakeConnection();
+    await probe(useLive).show(fakeHass({ connection: fake.connection }));
+    expect(fake.subscriptions[0].options).toEqual({ resubscribe: false });
+  });
+
+  it('subscribes again when the connection returns and keeps the data meanwhile', async () => {
+    const debug = silenceDebug();
+    const fake = fakeConnection();
+    const hook = probe(useLive);
+    await hook.show(fakeHass({ connection: fake.connection }));
+    await settle(() => fake.latest('live').send(live));
+    await settle(fake.reconnect);
+    expect(fake.subscriptions).toHaveLength(2);
+    expect(fake.subscriptions[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(hook.last()).toEqual({ status: 'ready', data: live });
+    expect(debug.mock.calls).toEqual([asking('the connection returned')]);
+    await settle(() => fake.latest('live').send({ active: false }));
+    expect(hook.last()).toEqual({ status: 'ready', data: { active: false } });
+    await settle(fake.reconnect);
+    expect(fake.subscriptions).toHaveLength(3);
+  });
+
+  it('recovers when the connection returns before the integration is loaded', async () => {
+    const debug = silenceDebug();
+    const fake = fakeConnection();
+    const hook = probe(useLive);
+    await hook.show(dashboard(fake.connection, true));
+    await settle(() => fake.latest('live').send(live));
+    // Home Assistant still shows what it knew before the restart.
+    await settle(fake.reconnect);
+    await hook.show(dashboard(fake.connection, false));
+    await settle(() => fake.latest('live').reject({ code: 'not_found' }));
+    expect(hook.last()).toEqual({ status: 'error', code: 'not_found' });
+    await hook.show(dashboard(fake.connection, false));
+    expect(fake.subscriptions).toHaveLength(2);
+    await hook.show(dashboard(fake.connection, true));
+    await settle();
+    expect(fake.subscriptions).toHaveLength(3);
+    // The error stays until the new subscription answers.
+    expect(hook.last()).toEqual({ status: 'error', code: 'not_found' });
+    expect(debug).toHaveBeenCalledWith(...asking('the integration came up'));
+    await settle(() => fake.latest('live').send(live));
+    expect(hook.last()).toEqual({ status: 'ready', data: live });
+  });
+
+  it('retries a subscription rejected at startup once per sign of the integration', async () => {
+    silenceDebug();
+    const fake = fakeConnection();
+    const hook = probe(useLive);
+    await hook.show(dashboard(fake.connection, false));
+    await settle(() => fake.latest('live').reject({ code: 'unknown_command' }));
+    for (let i = 0; i < 5; i += 1) {
+      await hook.show(dashboard(fake.connection, false));
+    }
+    expect(fake.subscriptions).toHaveLength(1);
+    await hook.show(dashboard(fake.connection, true));
+    await settle();
+    expect(fake.subscriptions).toHaveLength(2);
+    await settle(() => fake.latest('live').reject({ code: 'not_found' }));
+    for (let i = 0; i < 5; i += 1) {
+      await hook.show(dashboard(fake.connection, true));
+    }
+    // Something going away is no reason to ask.
+    await hook.show(dashboard(fake.connection, false));
+    expect(fake.subscriptions).toHaveLength(2);
+    await hook.show(dashboard(fake.connection, true));
+    await settle();
+    expect(fake.subscriptions).toHaveLength(3);
+  });
+
+  it('retries when the integration came up while the request was on its way', async () => {
+    silenceDebug();
+    const fake = fakeConnection();
+    const hook = probe(useLive);
+    await hook.show(dashboard(fake.connection, false));
+    await hook.show(dashboard(fake.connection, true));
+    expect(fake.subscriptions).toHaveLength(1);
+    await settle(() => fake.latest('live').reject({ code: 'not_found' }));
+    expect(fake.subscriptions).toHaveLength(2);
+  });
+
+  it('asks again after a request that the lost connection rejected', async () => {
+    silenceDebug();
+    const fake = fakeConnection();
+    const hook = probe(useLive);
+    await hook.show(fakeHass({ connection: fake.connection }));
+    await settle(() => fake.latest('live').reject(CONNECTION_LOST));
+    expect(fake.subscriptions).toHaveLength(1);
+    await settle(fake.reconnect);
+    expect(fake.subscriptions).toHaveLength(2);
+  });
+
+  it('leaves a working subscription alone while the integration reloads', async () => {
+    const fake = fakeConnection();
+    const hook = probe(useLive);
+    await hook.show(dashboard(fake.connection, true));
+    await settle(() => fake.latest('live').send(live));
+    for (const loaded of [false, true, false, true]) {
+      await hook.show(dashboard(fake.connection, loaded, ['sensor.unrelated']));
+    }
+    await settle();
+    expect(fake.subscriptions).toHaveLength(1);
+  });
+
+  it('stops listening to the connection when removed', async () => {
+    const fake = fakeConnection();
+    const hook = probe(useLive);
+    await hook.show(fakeHass({ connection: fake.connection }));
+    await hook.remove();
+    expect(fake.readyListeners.size).toBe(0);
+    await settle(fake.reconnect);
+    expect(fake.subscriptions).toHaveLength(1);
+  });
+
+  it('renews the history the same way', async () => {
+    const debug = silenceDebug();
+    const fake = fakeConnection();
+    const hook = probe(useHistory);
+    const page = { records: [], total: 0, complete: true };
+    await hook.show(fakeHass({ connection: fake.connection }), VACUUM, 40);
+    await settle(() => fake.latest('history').send(page));
+    await settle(fake.reconnect);
+    expect(fake.subscriptions.map((s) => s.message.limit)).toEqual([40, 40]);
+    expect(hook.last()).toEqual({ status: 'ready', data: page });
+    expect(debug).toHaveBeenCalledWith(
+      ...asking('the connection returned', 'roborock_dashboard/subscribe_history'),
+    );
+  });
+
+  it('reads a failed record again, but never one it has', async () => {
+    const debug = silenceDebug();
+    const fake = fakeConnection();
+    const calls: { resolve(data: unknown): void; reject(error: unknown): void }[] = [];
+    const hass = (loaded: boolean): Hass => ({
+      ...dashboard(fake.connection, loaded),
+      callWS: <T,>() =>
+        new Promise<T>((resolve, reject) => {
+          calls.push({ resolve: (data) => resolve(data as T), reject });
+        }),
+    });
+    const hook = probe(useRecord);
+    await hook.show(hass(false), VACUUM, 5);
+    await settle(() => calls[0].reject(CONNECTION_LOST));
+    await settle(fake.reconnect);
+    expect(calls).toHaveLength(2);
+    expect(hook.last()).toEqual({ status: 'error', code: 'unknown' });
+    await settle(() => calls[1].reject({ code: 'not_found' }));
+    await hook.show(hass(false), VACUUM, 5);
+    expect(calls).toHaveLength(2);
+    await hook.show(hass(true), VACUUM, 5);
+    await settle();
+    expect(calls).toHaveLength(3);
+    expect(debug).toHaveBeenCalledWith(
+      ...asking('the integration came up', 'roborock_dashboard/record'),
+    );
+    await settle(() => calls[2].resolve({ record_id: 5 }));
+    await settle(fake.reconnect);
+    await hook.show(hass(false), VACUUM, 5);
+    await hook.show(hass(true), VACUUM, 5);
+    await settle();
+    expect(calls).toHaveLength(3);
+    expect(hook.last()).toEqual({ status: 'ready', data: { record_id: 5 } });
+  });
+});
+
 describe('useHistory', () => {
   const page = (total: number) => ({ records: [], total, complete: true });
 

@@ -10,13 +10,18 @@ export interface HassConnection {
   subscribeMessage<T>(
     callback: (message: T) => void,
     message: object,
+    options?: { resubscribe?: boolean },
   ): Promise<() => Promise<void>>;
+  /** `ready` fires each time the connection is back after it was lost. */
+  addEventListener(type: 'ready', listener: () => void): void;
+  removeEventListener(type: 'ready', listener: () => void): void;
 }
 
 export interface Hass {
   states: Record<string, HassEntity | undefined>;
   /** The entity registry, as far as the frontend gets it. */
-  entities: Record<string, { entity_id: string; platform?: string }>;
+  entities: Record<string, { entity_id: string; platform?: string; device_id?: string }>;
+  config: { components: string[] };
   language: string;
   formatEntityState(state: HassEntity): string;
   callWS<T>(message: object): Promise<T>;
@@ -28,6 +33,27 @@ export function findVacuum(hass: Hass): string | undefined {
   return Object.values(hass.entities).find(
     ({ entity_id, platform }) => platform === 'roborock' && entity_id.startsWith('vacuum.'),
   )?.entity_id;
+}
+
+const DOMAIN = 'roborock_dashboard';
+
+/**
+ * What of the integration is up for a vacuum: the loaded component, and those
+ * of the vacuum entity and the integration's entities on its device that are not
+ * unavailable. Something new in this list is the sign that a command which
+ * failed may work now. The component alone is not enough: it counts as loaded
+ * while its setup is still being retried.
+ */
+export function partsUp(hass: Hass, entityId: string): string[] {
+  const device = hass.entities[entityId]?.device_id;
+  const own = Object.values(hass.entities).filter(
+    ({ platform, device_id }) => platform === DOMAIN && device && device_id === device,
+  );
+  const up = [entityId, ...own.map((entry) => entry.entity_id)].filter((id) => {
+    const state = hass.states[id]?.state;
+    return state !== undefined && state !== 'unavailable';
+  });
+  return hass.config.components.includes(DOMAIN) ? [DOMAIN, ...up] : up;
 }
 
 /** What the card shows of the vacuum entity; null if there is no such entity. */
