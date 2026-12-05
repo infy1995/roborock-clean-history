@@ -31,6 +31,31 @@ export function formatError(error: number | null, t: Translate): string {
   return error === null ? DASH : errorName(error, t);
 }
 
+/**
+ * The name of a start type, clean type or finish reason of a clean. For one
+ * that reads `unknown` the robot's code is added, where the record has it.
+ */
+export function typeName(
+  group: 'start_type' | 'clean_type' | 'finish_reason',
+  name: string | null,
+  t: Translate,
+  code: number | null = null,
+): string {
+  if (name === null) {
+    return DASH;
+  }
+  if (name === 'unknown' && code !== null) {
+    return t('format.unknown_code', { code });
+  }
+  const key = `${group}.${name}`;
+  if (hasMessage(key)) {
+    return t(key);
+  }
+  // A name newer than the card's texts, in words.
+  const words = name.replaceAll('_', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export function eventLabel(
   event: TimelineEvent,
   rooms: Record<string, string>,

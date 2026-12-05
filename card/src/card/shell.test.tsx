@@ -65,8 +65,8 @@ async function show(panels: readonly PanelDef[]) {
 }
 
 describe('shell', () => {
-  it('has the Now panel', () => {
-    expect(PANELS.map((p) => p.id)).toEqual(['now']);
+  it('has the Now and History panels', () => {
+    expect(PANELS.map((p) => p.id)).toEqual(['now', 'history']);
   });
 
   it('shows a tab per panel and switches between them', async () => {

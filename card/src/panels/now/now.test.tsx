@@ -31,6 +31,7 @@ async function show(data: Partial<DashboardData>, nav: Partial<Nav> = {}, langua
         history: list(records),
         stateText: 'Cleaning',
         loadMore: () => {},
+        retryMore: () => {},
         useRecord: () => ({ status: 'loading' }),
         ...data,
       }}
@@ -63,6 +64,7 @@ describe('now panel while cleaning', () => {
           history: list(records),
           stateText: 'Cleaning',
           loadMore: () => {},
+          retryMore: () => {},
           useRecord: () => ({ status: 'loading' }),
         }}
         nav={{ panel: 'now', recordId: null, available: () => true, open: () => {} }}

@@ -67,6 +67,8 @@ interface Request<T> {
   detail: number;
   /** A subscription, which a lost connection ends without a word. */
   standing: boolean;
+  /** Times the user asked for it again. */
+  retries?: number;
   start(handlers: Handlers<T>): () => void;
 }
 
@@ -78,6 +80,7 @@ interface Held<T> extends Signals {
   subject: string;
   detail: number;
   attempt: number;
+  retries: number;
   value: Answer<T>;
   /** The detail that the data of a ready value was asked with. */
   dataDetail: number;
@@ -90,28 +93,33 @@ function rejection<T>(value: Answer<T>): string | undefined {
 
 /**
  * Runs a request while the component lives and starts it anew when the
- * connection, the subject or the detail changes. It also asks again:
+ * connection, the subject or the detail changes, and when the user asks again
+ * (`retries` grows). It also asks again by itself:
  *
  * - a subscription, each time the connection returned, answered or not: a lost
  *   connection ends it without a word, also while it is on its way;
  * - a rejected request, once per answer, if the connection returned or a part of
  *   the integration came up since it was sent.
  *
- * Data and errors of the same subject stay until the new answer, except an error
- * while another detail loads. A rejected request for a larger detail keeps the
- * data of the smaller one and reports the code as `moreError`.
+ * Data and errors of the same subject stay until the new answer. While another
+ * detail, or the user's new request, is on its way, an error and `moreError` are
+ * left out. A rejected request for a larger detail keeps the data of the smaller
+ * one and reports the code as `moreError`.
  */
 function useLoadable<T>(hass: Hass, entityId: string, request: Request<T>): Loadable<T> {
   const { connection } = hass;
-  const { command, subject, detail, standing } = request;
+  const { command, subject, detail, standing, retries = 0 } = request;
   const signals = useSignals(hass, entityId);
   const [attempt, setAttempt] = useState(0);
   const [held, setHeld] = useState<Held<T> | null>(null);
   // The signals as they were when the latest request was sent.
-  const sent = useRef(signals);
+  const sent = useRef({ ...signals, retries });
   useEffect(() => {
-    sent.current = signals;
-    const asked = { ...signals, connection, subject, detail, attempt };
+    if (retries > sent.current.retries) {
+      console.debug('roborock-dashboard-card: asking again for %s: %s', command, 'the user asked');
+    }
+    sent.current = { ...signals, retries };
+    const asked = { ...signals, connection, subject, detail, attempt, retries };
     return request.start({
       data: (data) => setHeld({ ...asked, value: { status: 'ready', data }, dataDetail: detail }),
       error: (code) =>
@@ -132,13 +140,15 @@ function useLoadable<T>(hass: Hass, entityId: string, request: Request<T>): Load
           return { ...asked, value: { status: 'error', code }, dataDetail: detail };
         }),
     });
-  }, [connection, subject, detail, attempt]);
+  }, [connection, subject, detail, attempt, retries]);
 
   const same = held !== null && held.connection === connection && held.subject === subject;
   const answered = same && held.detail === detail;
+  // Whether it also answers what the user asked for last.
+  const upToDate = answered && held.retries === retries;
   // The rejected answer to the latest request; null while one is on its way.
   const failure =
-    answered && held.attempt === attempt && rejection(held.value) !== undefined ? held : null;
+    upToDate && held.attempt === attempt && rejection(held.value) !== undefined ? held : null;
   useEffect(() => {
     const returned =
       (standing && signals.reconnects > sent.current.reconnects) ||
@@ -157,13 +167,13 @@ function useLoadable<T>(hass: Hass, entityId: string, request: Request<T>): Load
   if (!same) {
     return LOADING;
   }
-  if (answered) {
+  if (upToDate) {
     return held.value;
   }
   if (held.value.status !== 'ready') {
     return LOADING;
   }
-  // What failed for another detail says nothing about the one on its way.
+  // What failed before says nothing about the request on its way.
   return held.value.moreError === undefined
     ? held.value
     : { status: 'ready', data: held.value.data };
@@ -182,14 +192,20 @@ export function useLive(hass: Hass, entityId: string): Loadable<LivePayload> {
 
 /**
  * The newest `limit` cleans. The old list stays while a new limit loads, and,
- * with `moreError`, if a larger one is rejected.
+ * with `moreError`, if a larger one is rejected. A higher `retries` asks again.
  */
-export function useHistory(hass: Hass, entityId: string, limit: number): Loadable<HistoryPayload> {
+export function useHistory(
+  hass: Hass,
+  entityId: string,
+  limit: number,
+  retries = 0,
+): Loadable<HistoryPayload> {
   const { connection } = hass;
   return useLoadable(hass, entityId, {
     command: SUBSCRIBE_HISTORY,
     subject: entityId,
     detail: limit,
+    retries,
     standing: true,
     start: (handlers) => subscribeHistory(connection, entityId, limit, handlers),
   });

@@ -21,18 +21,20 @@ export function Shell(props: {
 }) {
   const { hass, entityId, panels, t } = props;
   const [limit, setLimit] = useState(HISTORY_PAGE);
+  const [retries, setRetries] = useState(0);
   const [position, setPosition] = useState<{ panel: PanelId; recordId: number | null }>({
     panel: panels[0].id,
     recordId: null,
   });
   const live = useLive(hass, entityId);
-  const history = useHistory(hass, entityId, limit);
+  const history = useHistory(hass, entityId, limit, retries);
 
   const data: DashboardData = {
     live,
     history,
     stateText: props.stateText,
     loadMore: () => setLimit((old) => Math.min(old + HISTORY_PAGE, HISTORY_MAX)),
+    retryMore: () => setRetries((old) => old + 1),
     useRecord: (recordId) => useRecord(hass, entityId, recordId),
   };
   const available = (id: PanelId) => panels.some((panel) => panel.id === id);

@@ -554,6 +554,30 @@ describe('useHistory', () => {
     expect(hook.last()).toEqual({ status: 'error', code: 'not_found' });
   });
 
+  it('asks for the same limit again when the user does, also at the largest one', async () => {
+    const debug = silenceDebug();
+    const fake = fakeConnection();
+    const hass = fakeHass({ connection: fake.connection });
+    const hook = probe((h: Hass, entityId: string, retries: number) =>
+      useHistory(h, entityId, 1000, retries),
+    );
+    await hook.show(hass, VACUUM, 0);
+    await settle(() => fake.latest('history').send(page(1)));
+    await hook.show(hass, VACUUM, 1);
+    await settle();
+    expect(fake.subscriptions.map((s) => s.message.limit)).toEqual([1000, 1000]);
+    expect(fake.subscriptions[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(debug).toHaveBeenCalledWith(
+      'roborock-dashboard-card: asking again for %s: %s',
+      'roborock_dashboard/subscribe_history',
+      'the user asked',
+    );
+    // The list stays until the answer.
+    expect(hook.last()).toEqual({ status: 'ready', data: page(1) });
+    await settle(() => fake.latest('history').send(page(2)));
+    expect(hook.last()).toEqual({ status: 'ready', data: page(2) });
+  });
+
   it('drops the list of another vacuum', async () => {
     const fake = fakeConnection();
     const hass = fakeHass({ connection: fake.connection });

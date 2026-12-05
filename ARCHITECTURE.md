@@ -183,7 +183,8 @@ their sources; their stand-in for `hass` is `card/src/testing/fake-hass.ts`.
 | `card/` | The custom element (`card/src/card/element.tsx`), the configuration and editor form (`card/src/card/config.ts`), the header and tabs (`card/src/card/shell.tsx`) and the panel registry (`card/src/card/panels.ts`). |
 | `data/` | What talks to `hass`: the part of it the card uses (`card/src/data/hass.ts`), the websocket commands (`card/src/data/client.ts`), their payload types (`card/src/data/types.ts`) and the hooks that hold the data (`card/src/data/hooks.ts`). |
 | `panels/now/` | The "Now" panel: the current clean, or the last one. |
-| `ui/` | Parts panels share: the time line of steps (`card/src/ui/timeline.tsx`) and notices (`card/src/ui/notice.tsx`). |
+| `panels/history/` | The "History" panel: the past cleans by day (`card/src/panels/history/list.tsx`), one opened clean (`card/src/panels/history/details.tsx`), the choice between them (`card/src/panels/history/index.tsx`) and the mark of an interrupted clean (`card/src/panels/history/result.tsx`). |
+| `ui/` | Parts panels share: the time line of steps (`card/src/ui/timeline.tsx`), notices (`card/src/ui/notice.tsx`) and keeping the keyboard focus (`card/src/ui/focus.ts`). |
 | `format/` | Areas, durations, times and days, the texts of steps and codes, and which steps are shown and how they group (`card/src/format/steps.ts`). |
 | `i18n/` | The texts, in English and Polish. |
 | `styles/` | The styles of the shadow root. |
@@ -210,7 +211,9 @@ lost. A hook asks again, without timers:
 
 Data, or the error, stays until the new answer. If a larger history limit is
 rejected, the shorter list stays and the result carries the code as
-`moreError`. A working subscription is only renewed after `ready`; across a
+`moreError`; the history panel then offers to try again, which asks for the same
+limit anew (`retryMore`, also at the largest limit, where asking for more is not
+possible). A working subscription is only renewed after `ready`; across a
 reload of the integration the server moves it to the new manager
 ([docs/websocket.md](docs/websocket.md#reloads)). A record that was read is not
 read again.

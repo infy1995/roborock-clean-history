@@ -4,6 +4,7 @@ import type { FunctionComponent } from 'preact';
 import type { Loadable } from '../data/hooks';
 import type { HistoryPayload, LivePayload, RecordPayload } from '../data/types';
 import type { MessageKey, Translate } from '../i18n';
+import { HistoryPanel } from '../panels/history';
 import { NowPanel } from '../panels/now';
 
 export type PanelId = 'now' | 'history';
@@ -15,6 +16,8 @@ export interface DashboardData {
   stateText: string | null;
   /** Adds older cleans to `history`. */
   loadMore(): void;
+  /** Asks for `history` again, after older cleans could not be loaded. */
+  retryMore(): void;
   /** A hook: call it as one. */
   useRecord(recordId: number): Loadable<RecordPayload>;
 }
@@ -46,4 +49,5 @@ export interface PanelDef {
 
 export const PANELS: readonly PanelDef[] = [
   { id: 'now', titleKey: 'panel.now', component: NowPanel },
+  { id: 'history', titleKey: 'panel.history', component: HistoryPanel },
 ];

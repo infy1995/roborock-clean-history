@@ -241,8 +241,8 @@ These are about the timeline entities; for finished cleans see
 
 The integration keeps the records of finished cleans of every vacuum. The
 [Clean finished](#clean-finished-event-entity) entity announces the new ones and
-the [websocket API](websocket.md#roborock_dashboardhistory) lists them; no card
-view shows them yet.
+the [websocket API](websocket.md#roborock_dashboardhistory) lists them, and the
+[dashboard card](card.md#history) shows them.
 
 How the history is filled:
 

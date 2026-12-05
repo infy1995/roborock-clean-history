@@ -16,8 +16,8 @@ This is an early version. For every vacuum:
 - **Live timeline events** sensor: diagnostic count of the steps.
 
 Also included is a dashboard card that shows the current clean with its steps,
-or the last clean while the vacuum does not clean. More features arrive in later
-versions.
+or the last clean while the vacuum does not clean, and the history of past
+cleans with the details of each. More features arrive in later versions.
 
 ## Requirements
 
