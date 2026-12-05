@@ -5,5 +5,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/card_common.sh"
 sync_card
 npm run verify
+# The folder is git-ignored, so a fresh checkout or worktree does not have it.
+mkdir -p "$REPO/$(dirname "$BUNDLE_REL")"
 cp "$BUILD/$BUNDLE_REL" "$REPO/$BUNDLE_REL"
 echo "bundle updated: $BUNDLE_REL"
