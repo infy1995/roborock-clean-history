@@ -1,0 +1,200 @@
+import history from '../../../../tests/fixtures/websocket/history.json';
+import liveActive from '../../../../tests/fixtures/websocket/live_active.json';
+import liveIdle from '../../../../tests/fixtures/websocket/live_idle.json';
+import type { DashboardData, Nav } from '../../card/panels';
+import type { HistoryPayload, LivePayload, RecordSummary, TimelineEvent } from '../../data/types';
+import { dayLabel, formatTime } from '../../format/dates';
+import { createTranslator } from '../../i18n';
+import { button, mount, settle, texts } from '../../testing/fake-hass';
+import { NowPanel } from '.';
+
+const t = createTranslator('en');
+const records = (history as HistoryPayload).records;
+const begin = new Date(2026, 11, 5, 17, 31).getTime() / 1000;
+const active: LivePayload = { ...(liveActive as unknown as LivePayload), begin };
+const idle = liveIdle as unknown as LivePayload;
+
+const ready = <T,>(data: T) => ({ status: 'ready' as const, data });
+const list = (items: RecordSummary[], complete = true) =>
+  ready<HistoryPayload>({ records: items, total: items.length, complete });
+
+async function show(data: Partial<DashboardData>, nav: Partial<Nav> = {}, language = 'en') {
+  const open = vi.fn();
+  const root = await mount(
+    <NowPanel
+      data={{
+        live: ready(active),
+        history: list(records),
+        stateText: 'Cleaning',
+        loadMore: () => {},
+        useRecord: () => ({ status: 'loading' }),
+        ...data,
+      }}
+      nav={{ panel: 'now', recordId: null, available: () => true, open, ...nav }}
+      t={createTranslator(language)}
+      language={language}
+    />,
+  );
+  return { root, open };
+}
+
+const headline = (root: ParentNode) => root.querySelector('h2')?.textContent;
+const labels = (root: ParentNode) => texts(root, '.step-label');
+
+describe('now panel while cleaning', () => {
+  it('names the room and sums the clean up in one line', async () => {
+    const { root } = await show({});
+    expect(headline(root)).toBe('Kitchen');
+    expect(root.querySelector('.summary')?.textContent).toBe(
+      'Cleaning, 14 m² in 18 min, started at 17:31',
+    );
+    expect(labels(root)).toEqual(['Kitchen, in progress', 'Unknown step (99)']);
+  });
+
+  it('reveals the earlier steps', async () => {
+    const { root } = await show({});
+    await settle(() => button(root, 'Show earlier')!.click());
+    expect(labels(root)).toEqual(['Kitchen, in progress', 'Unknown step (99)', 'Start: Living room']);
+  });
+
+  it('shows the four newest small steps of the current room, newest first', async () => {
+    const small: TimelineEvent[] = [1, 2, 3, 4, 5].map((n) => ({
+      time: begin + 1000 + n,
+      type: 'unknown',
+      raw_type: 100 + n,
+      values: {},
+    }));
+    const { root } = await show({ live: ready({ ...active, events: [...active.events, ...small] }) });
+    expect(labels(root)).toEqual([
+      'Kitchen, in progress',
+      'Unknown step (105)',
+      'Unknown step (104)',
+      'Unknown step (103)',
+      'Unknown step (102)',
+    ]);
+  });
+
+  it('takes the state as headline without a room', async () => {
+    const { root } = await show({ live: ready({ ...active, room_id: null }) });
+    expect(headline(root)).toBe('Cleaning');
+  });
+
+  it('shows a dash for what the robot did not report', async () => {
+    const { root } = await show({
+      live: ready({ ...active, room_id: null, area_m2: null, duration_s: null, begin: null }),
+      stateText: null,
+    });
+    expect(headline(root)).toBe('–');
+    expect(root.querySelector('.summary')?.textContent).toBe('–, – in –, started at –');
+  });
+
+  it('says that a model without a live timeline reports no steps', async () => {
+    const { root } = await show({ live: ready({ ...active, supports_live: false, events: [] }) });
+    expect(headline(root)).toBe('Kitchen');
+    expect(root.querySelector('.summary')).not.toBeNull();
+    expect(root.textContent).toContain(t('now.no_live_timeline'));
+    expect(root.querySelector('ol')).toBeNull();
+  });
+
+  it('says that no steps came yet', async () => {
+    const { root } = await show({ live: ready({ ...active, events: [] }) });
+    expect(root.textContent).toContain(t('now.no_steps'));
+    expect(root.querySelector('ol')).toBeNull();
+  });
+
+  it('speaks Polish', async () => {
+    const { root } = await show({ stateText: 'Sprzątanie' }, {}, 'pl');
+    expect(root.querySelector('.summary')?.textContent).toBe(
+      'Sprzątanie, 14 m² w 18 min, start o 17:31',
+    );
+    expect(labels(root)[0]).toBe('Kitchen, w trakcie');
+  });
+});
+
+describe('now panel between cleans', () => {
+  const between = { live: ready(idle), stateText: 'Charging' };
+  // The newest by begin, wherever it stands in the list.
+  const shuffled = [records[2], records[1], records[0]];
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(records[0].end!));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows the state and the last clean', async () => {
+    const { root, open } = await show({ ...between, history: list(shuffled) });
+    expect(headline(root)).toBe('Charging');
+    expect(root.querySelector('h3')?.textContent).toBe('Last clean');
+    expect(texts(root, 'p')).toEqual([
+      '25 m² in 15 min',
+      `Today, ended at ${formatTime(records[0].end)}`,
+    ]);
+    expect(root.querySelector('ol')).toBeNull();
+    await settle(() => button(root, 'Details')!.click());
+    expect(open).toHaveBeenCalledWith('history', records[0].record_id);
+  });
+
+  it('shows a dash as headline without a state', async () => {
+    const { root } = await show({ ...between, stateText: null });
+    expect(headline(root)).toBe('–');
+  });
+
+  it('takes the area with repeats, and the day of the begin without an end', async () => {
+    const record = { ...records[0], area_m2: 10, cleaned_area_m2: 31, end: null };
+    const { root } = await show({ ...between, history: list([record]) });
+    expect(texts(root, 'p')).toEqual([
+      '31 m² in 15 min',
+      `${dayLabel(record.begin, new Date(), t, 'en')}, ended at –`,
+    ]);
+  });
+
+  it('puts a clean without a begin behind the others', async () => {
+    const unknown = { ...records[2], record_id: 1, begin: null };
+    for (const items of [
+      [unknown, records[1]],
+      [records[1], unknown],
+    ]) {
+      const { root, open } = await show({ ...between, history: list(items) });
+      await settle(() => button(root, 'Details')!.click());
+      expect(open).toHaveBeenCalledWith('history', records[1].record_id);
+    }
+  });
+
+  it('renders a record with nothing reported', async () => {
+    const { root } = await show({ ...between, history: list([{ ...records[2], begin: null }]) });
+    expect(texts(root, 'p')).toEqual(['– in –', '–, ended at –']);
+  });
+
+  it('offers no details without a history panel', async () => {
+    const { root } = await show(between, { available: (panel) => panel === 'now' });
+    expect(root.textContent).toContain('Last clean');
+    expect(button(root, 'Details')).toBeUndefined();
+  });
+
+  it.each([
+    ['loading', { status: 'loading' as const }, t('notice.loading')],
+    ['unavailable', { status: 'error' as const, code: 'unavailable' }, t('notice.unavailable')],
+    ['empty', list([]), t('history.empty')],
+    ['still being filled', list([], false), t('history.loading_older')],
+  ])('says that the history is %s', async (_name, state, text) => {
+    const { root } = await show({ ...between, history: state });
+    expect(headline(root)).toBe('Charging');
+    expect(texts(root, '[role]')).toEqual([text]);
+    expect(button(root, 'Details')).toBeUndefined();
+  });
+});
+
+describe('now panel without live data', () => {
+  it('says that it is loading', async () => {
+    const { root } = await show({ live: { status: 'loading' } });
+    expect(root.textContent).toBe(t('notice.loading'));
+  });
+
+  it('says what went wrong', async () => {
+    const { root } = await show({ live: { status: 'error', code: 'not_found' } });
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe(t('notice.not_found'));
+  });
+});

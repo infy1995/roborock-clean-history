@@ -175,9 +175,58 @@ upstream or give way to the library's models.
 
 `card/` is a Preact and TypeScript project built with Vite
 (`card/vite.config.ts`) into `frontend/` inside the integration, which is not
-committed. `card/src/main.tsx` registers the custom element and
-`card/src/card.tsx` holds it, with tests in `card/src/card.test.tsx`. The card
-is a placeholder that does not use the websocket commands yet.
+committed. `card/src/main.tsx` registers the custom element. Tests sit next to
+their sources; their stand-in for `hass` is `card/src/testing/fake-hass.ts`.
+
+| Folder in `card/src/` | What it holds |
+| --- | --- |
+| `card/` | The custom element (`card/src/card/element.tsx`), the configuration and editor form (`card/src/card/config.ts`), the header and tabs (`card/src/card/shell.tsx`) and the panel registry (`card/src/card/panels.ts`). |
+| `data/` | What talks to `hass`: the part of it the card uses (`card/src/data/hass.ts`), the websocket commands (`card/src/data/client.ts`), their payload types (`card/src/data/types.ts`) and the hooks that hold the data (`card/src/data/hooks.ts`). |
+| `panels/now/` | The "Now" panel: the current clean, or the last one. |
+| `ui/` | Parts panels share: the time line of steps (`card/src/ui/timeline.tsx`) and notices (`card/src/ui/notice.tsx`). |
+| `format/` | Areas, durations, times and days, the texts of steps and codes, and which steps are shown and how they group (`card/src/format/steps.ts`). |
+| `i18n/` | The texts, in English and Polish. |
+| `styles/` | The styles of the shadow root. |
+
+Data goes one way: `element` checks the configuration and the entity, `shell`
+takes the live clean and the history from the hooks and hands them to the open
+panel. A hook subscribes once per connection and entity, however often Home
+Assistant replaces `hass`, and ends the subscription when the card is removed or
+its entity changes, also one that is not confirmed yet.
+
+The card renews its subscriptions itself (`resubscribe: false`): the
+connection of Home Assistant would renew them, but drops one that is rejected,
+as happens while Home Assistant starts, without telling the card. A hook asks
+again, without timers:
+
+- when the connection fires `ready` (it is back): for a subscription, and for a
+  record whose read failed;
+- when a request failed and a part of the integration comes up in `hass`: the
+  component in `hass.config.components`, or the vacuum entity or one of the
+  integration's entities on its device leaving `unavailable`. Each such sign
+  gives one more try, also one that arrived while the request was on its way.
+
+Data, or the error, stays until the new answer. A working subscription is only
+renewed after `ready`; across a reload of the integration the server moves it to
+the new manager ([docs/websocket.md](docs/websocket.md#reloads)). A record that
+was read is not read again.
+
+Rules of the card:
+
+- A panel is an entry in the registry (id, title, component). A new panel is a
+  new folder and a new entry, without changes to the other panels.
+- Panels do not call `hass`; they get their data from `data/` through the shell.
+- Panels do not import each other; what they share goes into `ui/` or `format/`.
+- Texts live only in `i18n/`; the states of the vacuum are worded by Home
+  Assistant.
+- The card renders in a shadow root, and its colours and fonts come from the
+  variables of the theme.
+- The configuration is `type` and `entity`. Unknown keys are ignored, so later
+  versions can add some without breaking dashboards.
+- The card's tests build on the payload examples in `tests/fixtures/websocket/`,
+  which the integration's tests compare with what it sends.
+- A value the robot did not report shows as a dash, never as 0, and an unknown
+  type or code never breaks the card.
 
 ## Scripts
 

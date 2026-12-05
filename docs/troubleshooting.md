@@ -69,6 +69,19 @@ Vacuums are named by the last four characters of their id (`...ABCD`).
 | `YAML-mode resources; adding <url> as an extra JS URL` | The card was added as an extra module because resources are defined in YAML. |
 | `No vacuum found for <entity id>` | A [websocket](websocket.md) request named an entity that does not belong to a known vacuum. |
 
+## The card
+
+The [dashboard card](card.md) writes to the console of the browser (developer
+tools). The messages marked as debug appear only if the console shows the
+"Verbose" level.
+
+| Message | Meaning |
+| --- | --- |
+| `Roborock Dashboard card <version>` | Which build of the card the browser loaded. |
+| `roborock-dashboard-card: <command> failed: <code>` (debug) | Home Assistant rejected a [websocket](websocket.md#errors) command; the card says that the data is not there. `unknown_command` means the integration is not loaded. |
+| `roborock-dashboard-card: asking again for <command>: <reason>` (debug) | The card sends a command again: `the connection returned`, or, after a failure, `the integration came up` (it finished loading, or the vacuum or one of the integration's entities became available). |
+| `roborock-dashboard-card: unsubscribing <command> failed: <code>` (debug) | Ending a subscription failed, for example because the connection was already gone. Nothing needs to be done. |
+
 ## Common checks
 
 **Setup stops with a message.** Set up the core Roborock integration first. Only

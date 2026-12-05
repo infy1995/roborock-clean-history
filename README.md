@@ -15,8 +15,9 @@ This is an early version. For every vacuum:
 - **Last clean event** sensor: the type of the latest step.
 - **Live timeline events** sensor: diagnostic count of the steps.
 
-Also included is a dashboard card, which is only a placeholder for now. More
-features arrive in later versions.
+Also included is a dashboard card that shows the current clean with its steps,
+or the last clean while the vacuum does not clean. More features arrive in later
+versions.
 
 ## Requirements
 
@@ -49,10 +50,13 @@ Dashboard. The options (Configure on the integration) are described in
 
 ## Adding the card
 
-Add it to a dashboard as a manual card; the integration registers it for you:
+The integration registers the card for you. Add "Roborock Dashboard" to a
+dashboard from the card picker and choose your vacuum, or add it as a manual
+card:
 
 ```yaml
 type: custom:roborock-dashboard-card
+entity: vacuum.my_vacuum
 ```
 
 ## Privacy

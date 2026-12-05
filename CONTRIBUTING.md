@@ -119,7 +119,8 @@ manager listener`.
 
 Versions follow [Semantic Versioning](https://semver.org/). While the card and
 the API are unstable the version stays at 0.x, and breaking changes bump the
-minor version. Commits follow Conventional Commits so the changelog can be
+minor version. After 0.9.0 comes 0.10.0; releasing 1.0.0 is the repository
+owner's decision. Commits follow Conventional Commits so the changelog can be
 written from them; `CHANGELOG.md` uses the Keep a Changelog format.
 
 The version lives in one place, `version` in

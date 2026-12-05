@@ -677,6 +677,8 @@ async def test_history_and_record_fixtures_match_manager_payloads(
     fixtures = Path(__file__).parents[1] / "fixtures" / "websocket"
     history_fixture = json.loads((fixtures / "history.json").read_text())
     record_fixture = json.loads((fixtures / "record.json").read_text())
+    # Flags are sent as integers; True == 1 would hide a boolean in the comparison.
+    assert type(record_fixture["complete"]) is int
 
     raw_records = {
         1700090000: {

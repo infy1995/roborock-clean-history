@@ -1,0 +1,67 @@
+// The payloads of the websocket commands, as described in docs/websocket.md.
+
+export interface TimelineEvent {
+  time: number;
+  /** An event type name; `unknown` for a type the integration does not know. */
+  type: string;
+  raw_type: number;
+  /** The raw integer fields, keyed by field number. */
+  values: Record<string, number>;
+}
+
+export interface LivePayload {
+  supports_live: boolean;
+  active: boolean;
+  state: string | null;
+  battery: number | null;
+  area_m2: number | null;
+  duration_s: number | null;
+  begin: number | null;
+  room_id: number | null;
+  /** Room names of the current map, keyed by room number. */
+  rooms: Record<string, string>;
+  events: TimelineEvent[];
+}
+
+export interface RecordSummary {
+  record_id: number;
+  begin: string | null;
+  end: string | null;
+  duration_s: number | null;
+  area_m2: number | null;
+  cleaned_area_m2: number | null;
+  clean_times: number | null;
+  start_type: string | null;
+  clean_type: string | null;
+  finish_reason: string | null;
+  error: number | null;
+  result: 'completed' | 'interrupted';
+}
+
+export interface HistoryPayload {
+  records: RecordSummary[];
+  total: number;
+  /** False while the first fill of the history is unfinished. */
+  complete: boolean;
+}
+
+export interface RecordPayload extends RecordSummary {
+  complete: number | null;
+  raw_start_type: number | null;
+  raw_clean_type: number | null;
+  raw_finish_reason: number | null;
+  area_ids: number[] | null;
+  avoid_count: number | null;
+  wash_count: number | null;
+  wash_time: number | null;
+  clean_mop: number | null;
+  dust_collection_status: number | null;
+  map_flag: number | null;
+  manual_replenish: number | null;
+  dirty_replenish: number | null;
+  is_replenish: number | null;
+  has_omission: number | null;
+  task_id: number | null;
+  extra_time: number | null;
+  sub_source: number | null;
+}

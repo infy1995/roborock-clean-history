@@ -1,0 +1,79 @@
+// The card of one vacuum: its name and battery, the tabs and the open panel.
+import { useState } from 'preact/hooks';
+import type { Hass } from '../data/hass';
+import { useHistory, useLive, useRecord } from '../data/hooks';
+import { formatPercent } from '../format/values';
+import type { Translate } from '../i18n';
+import type { DashboardData, Nav, PanelDef, PanelId } from './panels';
+
+/** Cleans asked for at first, and with every step back in time. */
+const HISTORY_PAGE = 20;
+/** The most the integration serves. */
+const HISTORY_MAX = 1000;
+
+export function Shell(props: {
+  hass: Hass;
+  entityId: string;
+  name: string;
+  stateText: string;
+  panels: readonly PanelDef[];
+  t: Translate;
+}) {
+  const { hass, entityId, panels, t } = props;
+  const [limit, setLimit] = useState(HISTORY_PAGE);
+  const [position, setPosition] = useState<{ panel: PanelId; recordId: number | null }>({
+    panel: panels[0].id,
+    recordId: null,
+  });
+  const live = useLive(hass, entityId);
+  const history = useHistory(hass, entityId, limit);
+
+  const data: DashboardData = {
+    live,
+    history,
+    stateText: props.stateText,
+    loadMore: () => setLimit((old) => Math.min(old + HISTORY_PAGE, HISTORY_MAX)),
+    useRecord: (recordId) => useRecord(hass, entityId, recordId),
+  };
+  const available = (id: PanelId) => panels.some((panel) => panel.id === id);
+  const nav: Nav = {
+    ...position,
+    available,
+    open: (panel, recordId) => {
+      if (available(panel)) {
+        setPosition({ panel, recordId: recordId ?? null });
+      }
+    },
+  };
+  // Only available panels are opened.
+  const Panel = panels.find((panel) => panel.id === position.panel)!.component;
+
+  return (
+    <>
+      <header>
+        <div class="name">{props.name}</div>
+        {live.status === 'ready' && (
+          <div class="battery">
+            {t('header.battery', { level: formatPercent(live.data.battery) })}
+          </div>
+        )}
+      </header>
+      <nav>
+        {panels.map(({ id, titleKey }) => (
+          <button
+            key={id}
+            type="button"
+            aria-current={id === position.panel ? 'page' : undefined}
+            onClick={() => nav.open(id)}
+          >
+            {t(titleKey)}
+          </button>
+        ))}
+      </nav>
+      <div class="panel">
+        {/* Keyed, because each panel has hooks of its own. */}
+        <Panel key={position.panel} data={data} nav={nav} t={t} language={hass.language} />
+      </div>
+    </>
+  );
+}

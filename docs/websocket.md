@@ -2,9 +2,9 @@
 
 Commands of the Home Assistant websocket API serve the live clean and the
 [clean history](entities.md#clean-history) of a vacuum. They exist for the
-dashboard card, which does not use them yet. The API is unstable while the
-integration is at version 0.x. The commands only read and, like other websocket
-commands, need an authenticated connection.
+[dashboard card](card.md). The API is unstable while the integration is at
+version 0.x. The commands only read and, like other websocket commands, need an
+authenticated connection.
 
 | Command | What it returns |
 | --- | --- |

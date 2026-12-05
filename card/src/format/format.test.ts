@@ -1,0 +1,228 @@
+import type { TimelineEvent } from '../data/types';
+import { createTranslator } from '../i18n';
+import { dayLabel, formatTime } from './dates';
+import { errorName, eventLabel, formatError, roomName, stepDetail } from './labels';
+import { DASH, formatArea, formatDuration, formatPercent } from './values';
+
+const en = createTranslator('en');
+const pl = createTranslator('pl');
+const rooms = { '16': 'Kitchen', '17': 'Living room' };
+
+function event(type: string, values: Record<string, number> = {}, rawType = 0): TimelineEvent {
+  return { time: 1700000000, type, raw_type: rawType, values };
+}
+
+const label = (type: string, values?: Record<string, number>, t = en) =>
+  eventLabel(event(type, values), rooms, t);
+
+describe('values', () => {
+  it('shows a dash for what the robot did not report', () => {
+    expect(DASH).toBe('–');
+    expect(formatArea(null, 'en')).toBe(DASH);
+    expect(formatDuration(null, en)).toBe(DASH);
+    expect(formatError(null, en)).toBe(DASH);
+  });
+
+  it('formats areas in whole square metres', () => {
+    expect(formatArea(14.2, 'en')).toBe('14 m²');
+    expect(formatArea(31.02, 'pl')).toBe('31 m²');
+    expect(formatArea(2.7, 'en')).toBe('3 m²');
+    expect(formatArea(0, 'en')).toBe('0 m²');
+  });
+
+  it('formats percentages', () => {
+    expect(formatPercent(82)).toBe('82%');
+    expect(formatPercent(0)).toBe('0%');
+    expect(formatPercent(null)).toBe(DASH);
+  });
+
+  it('formats durations in minutes and hours', () => {
+    expect(formatDuration(0, en)).toBe('0 min');
+    expect(formatDuration(1080, en)).toBe('18 min');
+    expect(formatDuration(3570, en)).toBe('1 h');
+    expect(formatDuration(3600, pl)).toBe('1 godz.');
+    expect(formatDuration(5400, en)).toBe('1 h 30 min');
+    expect(formatDuration(5400, pl)).toBe('1 godz. 30 min');
+  });
+});
+
+describe('dates', () => {
+  const now = new Date(2026, 2, 1, 15, 0);
+  const iso = (month: number, day: number, hour = 12) =>
+    new Date(2026, month, day, hour, 5).toISOString();
+
+  it('formats a time of day from ISO text or Unix seconds', () => {
+    const date = new Date(2026, 2, 1, 7, 5);
+    expect(formatTime(date.toISOString())).toBe('07:05');
+    expect(formatTime(date.getTime() / 1000)).toBe('07:05');
+    expect(formatTime(new Date(2026, 2, 1, 17, 31).toISOString())).toBe('17:31');
+  });
+
+  it('shows a dash for a missing or unreadable time', () => {
+    expect(formatTime(null)).toBe(DASH);
+    expect(formatTime('never')).toBe(DASH);
+    expect(dayLabel(null, now, en, 'en')).toBe(DASH);
+    expect(dayLabel('never', now, en, 'en')).toBe(DASH);
+  });
+
+  it('names today and yesterday, also across a month', () => {
+    expect(dayLabel(iso(2, 1, 0), now, en, 'en')).toBe('Today');
+    expect(dayLabel(iso(2, 1), now, pl, 'pl')).toBe('Dzisiaj');
+    expect(dayLabel(iso(1, 28, 23), now, en, 'en')).toBe('Yesterday');
+    expect(dayLabel(iso(1, 28), now, pl, 'pl')).toBe('Wczoraj');
+  });
+
+  it('shows other days as a date in the language of the card', () => {
+    expect(dayLabel(iso(1, 27), now, en, 'en')).toBe('Friday 27 February');
+    expect(dayLabel(iso(1, 27), now, pl, 'pl')).toBe('Piątek, 27 lutego');
+    expect(dayLabel(iso(1, 27), now, en, 'de')).toBe('Friday 27 February');
+  });
+});
+
+describe('rooms and errors', () => {
+  it('names a room, with its number when the map has no name', () => {
+    expect(roomName(null, rooms, en)).toBeNull();
+    expect(roomName(16, rooms, en)).toBe('Kitchen');
+    expect(roomName(18, rooms, en)).toBe('Room 18');
+    expect(roomName(16, {}, pl)).toBe('Pokój 16');
+    expect(roomName(16, { '16': '' }, en)).toBe('Room 16');
+  });
+
+  it('names error codes and keeps the number of the others', () => {
+    expect(errorName(38, en)).toBe('Check the clean water tank');
+    expect(errorName(38, pl)).toBe('Brak wody w zbiorniku czystej wody');
+    expect(errorName(999, en)).toBe('Robot error (999)');
+    expect(errorName(33, pl)).toBe('Błąd robota (33)');
+    expect(formatError(0, en)).toBe('None');
+    expect(formatError(0, pl)).toBe('Brak');
+    expect(formatError(5, en)).toBe('Main brush jammed');
+  });
+});
+
+describe('step texts', () => {
+  it('names rooms without declining them', () => {
+    expect(label('segment_clean_start', { '2': 17 })).toBe('Start: Living room');
+    expect(label('segment_clean_end', { '2': 17 })).toBe('End: Living room');
+    expect(label('segment_clean_start', { '2': 17 }, pl)).toBe('Początek: Living room');
+    expect(label('segment_clean_end', { '2': 18 }, pl)).toBe('Koniec: Pokój 18');
+    expect(label('segment_skipped', { '2': 16 })).toBe('Room skipped: Kitchen');
+    expect(label('segment_enter', { '2': 16 })).toBe('Entering room: Kitchen');
+  });
+
+  it('does without a room when the step names none', () => {
+    expect(label('segment_clean_start')).toBe('Room clean start');
+    expect(label('segment_clean_end')).toBe('Room clean end');
+    expect(label('segment_skipped')).toBe('Room skipped');
+    expect(label('segment_enter')).toBe('Entering room');
+  });
+
+  it('shows an unknown type with its number', () => {
+    expect(eventLabel(event('unknown', { '2': 16 }, 99), rooms, en)).toBe('Unknown step (99)');
+    expect(eventLabel(event('from_the_future', {}, 123), rooms, pl)).toBe('Nieznany krok (123)');
+  });
+
+  it('closes the task with a finished clean', () => {
+    expect(label('task_end')).toBe('Cleaning finished');
+    expect(label('task_end', {}, pl)).toBe('Sprzątanie zakończone');
+  });
+
+  it('names the error of an error step', () => {
+    expect(label('error', { '311': 38 })).toBe('Check the clean water tank');
+    expect(label('error', { '311': 38 }, pl)).toBe('Brak wody w zbiorniku czystej wody');
+    expect(label('error', { '311': 200 })).toBe('Robot error (200)');
+    expect(label('error')).toBe('Robot error');
+    expect(label('error', { '311': 0 })).toBe('Robot error');
+  });
+
+  it('gives the reason of a failed mop wash', () => {
+    expect(label('mop_wash_end', { '531': 10 })).toBe(
+      'Mop wash not finished: clean water tank not in place',
+    );
+    expect(label('mop_wash_end', { '531': -1 }, pl)).toBe(
+      'Mycie mopa nieukończone: nieznana przyczyna',
+    );
+    expect(label('mop_wash_end', { '531': 77 })).toBe('Mop wash not finished: code 77');
+    expect(label('mop_wash_end', { '531': 0 })).toBe('Mop wash end');
+    expect(label('mop_wash_end')).toBe('Mop wash end');
+  });
+
+  it('tells a pause and the automatic suction changes apart', () => {
+    expect(label('state_change', { '111': 18, '112': 10 })).toBe('Paused');
+    expect(label('state_change', { '111': 18, '112': 10 }, pl)).toBe('Pauza');
+    expect(label('state_change', { '111': 8, '112': 10 })).toBe('State change');
+    expect(label('state_change', { '112': 6 })).toBe('State change');
+    expect(label('parameter_change', { '221': 3 })).toBe('Deep cleaning around pet supplies');
+    expect(label('parameter_change', { '221': 4 })).toBe('Suction lowered for Do Not Disturb');
+    expect(label('parameter_change', { '221': 0 })).toBe('Parameters changed');
+  });
+
+  it('names the state changes worth showing', () => {
+    expect(label('state_change', { '112': 12 })).toBe('Robot error');
+    expect(label('state_change', { '112': 12 }, pl)).toBe('Błąd robota');
+    expect(label('state_change', { '112': 4 })).toBe('Remote control');
+    expect(label('state_change', { '112': 4 }, pl)).toBe('Zdalne sterowanie');
+    expect(label('state_change', { '112': 39 })).toBe('Remote control to pick up items');
+    expect(label('state_change', { '112': 39 }, pl)).toBe(
+      'Zdalne sterowanie, żeby podnieść przedmioty',
+    );
+    const low = { '111': 5, '112': 26, '1': 14 };
+    expect(label('state_change', low)).toBe('Low battery, returning to charge');
+    expect(label('state_change', low, pl)).toBe('Słaba bateria, powrót na ładowanie');
+  });
+
+  it('uses the name of the type otherwise', () => {
+    expect(label('clean_start', { '252': 3 })).toBe('Cleaning started');
+    expect(label('mop_wash_start', {}, pl)).toBe('Mycie mopa');
+    expect(label('clean_resume', { '131': 2 })).toBe('Cleaning resumed');
+  });
+});
+
+describe('detail lines', () => {
+  const detail = (type: string, values?: Record<string, number>, t = en) =>
+    stepDetail(event(type, values), t);
+
+  it.each([
+    ['mop_wash_start', '521', 0, 'Light', 'Oszczędzanie wody'],
+    ['mop_wash_start', '521', 1, 'Balanced', 'Zrównoważone'],
+    ['mop_wash_start', '521', 2, 'Deep', 'Dogłębne'],
+    ['mop_wash_start', '521', 8, 'Super deep', 'Ultragłębokie'],
+    ['mop_wash_start', '521', 10, 'Smart', 'Inteligentne'],
+    ['dust_collection_start', '541', 0, 'Smart', 'Inteligentne'],
+    ['dust_collection_start', '541', 1, 'Light', 'Lekkie'],
+    ['dust_collection_start', '541', 2, 'Balanced', 'Zrównoważone'],
+    ['dust_collection_start', '541', 3, 'Turbo', 'Turbo'],
+    ['dust_collection_start', '541', 4, 'Max', 'Maks.'],
+  ])('names the mode of %s, field %s = %i', (type, field, code, english, polish) => {
+    expect(detail(type, { [field]: code })).toBe(english);
+    expect(detail(type, { [field]: code }, pl)).toBe(polish);
+  });
+
+  it('shows other modes as their number', () => {
+    expect(detail('mop_wash_start', { '521': 3 })).toBe('3');
+    expect(detail('mop_wash_start')).toBeNull();
+    expect(detail('dust_collection_start', { '541': 9 })).toBe('9');
+    expect(detail('dust_collection_start')).toBeNull();
+  });
+
+  it('lists the settings of a room', () => {
+    const values = { '2': 16, '3': 4, '4': 2, '5': 0, '6': 2 };
+    expect(detail('segment_clean_start', values)).toBe(
+      'Suction: max, water: medium, route: daily, passes: 2',
+    );
+    expect(detail('segment_clean_start', values, pl)).toBe(
+      'Ssanie: maks., woda: średnio, trasa: codzienna, przejścia: 2',
+    );
+  });
+
+  it('shows unconfirmed settings as their number and leaves out missing ones', () => {
+    expect(detail('segment_clean_start', { '3': 42, '4': 25, '5': 9 })).toBe(
+      'Suction: 42, water: 25, route: 9',
+    );
+    expect(detail('segment_clean_start', { '4': 0 }, pl)).toBe('Woda: wyłączona');
+    expect(detail('segment_clean_start', { '2': 16 })).toBeNull();
+  });
+
+  it('has none for other steps', () => {
+    expect(detail('clean_start', { '3': 4, '521': 2 })).toBeNull();
+  });
+});

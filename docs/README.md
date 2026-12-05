@@ -7,7 +7,8 @@ For what the integration is and how to install it, see the
   when the timeline is read, robot support and the options.
 - [Automations](automations.md): example automations for finished cleans and
   the clean timeline, and a dashboard card for the last clean.
-- [Dashboard card](card.md): the card as it is today and how it is registered.
+- [Dashboard card](card.md): how to add it, what it shows and how it is
+  registered.
 - [Troubleshooting](troubleshooting.md): debug logging, log messages, common
   checks and how to report a problem.
 - [Websocket API](websocket.md): the commands that serve the live clean and the

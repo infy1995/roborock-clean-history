@@ -1,0 +1,121 @@
+import liveActive from '../../../tests/fixtures/websocket/live_active.json';
+import { fakeConnection, fakeHass, settle, texts, VACUUM } from '../testing/fake-hass';
+import { CARD_TYPE, RoborockDashboardCard } from './element';
+
+customElements.define(CARD_TYPE, RoborockDashboardCard);
+
+async function add(config: object, hass = fakeHass()) {
+  const element = document.createElement(CARD_TYPE) as RoborockDashboardCard;
+  await settle(() => {
+    element.setConfig(config);
+    element.hass = hass;
+    document.body.append(element);
+  });
+  return { element, root: element.shadowRoot! };
+}
+
+const config = { type: `custom:${CARD_TYPE}`, entity: VACUUM };
+
+describe('element', () => {
+  afterEach(async () => {
+    await settle(() => document.body.replaceChildren());
+  });
+
+  it('renders an ha-card with its styles in a shadow root', async () => {
+    const { element, root } = await add(config);
+    expect(root.querySelector('ha-card')).not.toBeNull();
+    expect(root.querySelector('style')?.textContent).toContain('--primary-text-color');
+    expect(element.childNodes).toHaveLength(0);
+    expect(element.getCardSize()).toBe(6);
+  });
+
+  it('asks to choose a vacuum without one', async () => {
+    const fake = fakeConnection();
+    const { root } = await add({ type: config.type }, fakeHass({ connection: fake.connection }));
+    expect(texts(root, '[role="status"]')).toEqual(['Choose a vacuum in the card editor.']);
+    expect(fake.subscriptions).toHaveLength(0);
+  });
+
+  it('says that the entity does not exist', async () => {
+    const fake = fakeConnection();
+    const { root } = await add(
+      { ...config, entity: 'vacuum.gone' },
+      fakeHass({ connection: fake.connection }),
+    );
+    expect(texts(root, '[role="alert"]')).toEqual([
+      'vacuum.gone was not found. Choose another vacuum in the card editor.',
+    ]);
+    expect(fake.subscriptions).toHaveLength(0);
+  });
+
+  it('shows the name, the battery, the tabs and the current clean', async () => {
+    const fake = fakeConnection();
+    const { root } = await add(config, fakeHass({ connection: fake.connection }));
+    await settle(() => fake.latest('live').send(liveActive));
+    expect(root.querySelector('.name')?.textContent).toBe('Robot');
+    expect(root.querySelector('.battery')?.textContent).toBe('Battery 82%');
+    expect(texts(root, 'nav button')).toEqual(['Now']);
+    expect(root.querySelector('h2')?.textContent).toBe('Kitchen');
+    expect(root.querySelector('.summary')?.textContent).toContain('Cleaning, 14 m² in 18 min');
+  });
+
+  it('keeps its subscriptions across hass updates and follows the language', async () => {
+    const fake = fakeConnection();
+    const { element, root } = await add(config, fakeHass({ connection: fake.connection }));
+    for (const language of ['en', 'en', 'pl']) {
+      await settle(() => {
+        element.hass = fakeHass({ connection: fake.connection, language });
+      });
+    }
+    expect(texts(root, 'nav button')).toEqual(['Teraz']);
+    expect(fake.subscriptions).toHaveLength(2);
+    expect(element.hass?.language).toBe('pl');
+  });
+
+  it('unsubscribes when removed, stays off while detached and resumes when back', async () => {
+    const fake = fakeConnection();
+    const hass = fakeHass({ connection: fake.connection });
+    const { element } = await add(config, hass);
+    await settle(() => fake.subscriptions.forEach((s) => s.accept()));
+    await settle(() => element.remove());
+    expect(fake.subscriptions.map((s) => s.unsubscribe.mock.calls.length)).toEqual([1, 1]);
+    await settle(() => {
+      element.hass = hass;
+    });
+    expect(fake.subscriptions).toHaveLength(2);
+    await settle(() => document.body.append(element));
+    expect(fake.subscriptions).toHaveLength(4);
+  });
+
+  it('moves its subscriptions to another vacuum', async () => {
+    const fake = fakeConnection();
+    const states = {
+      ...fakeHass().states,
+      'vacuum.other': { entity_id: 'vacuum.other', state: 'docked', attributes: {} },
+    };
+    const { element, root } = await add(config, fakeHass({ connection: fake.connection, states }));
+    await settle(() => fake.subscriptions.forEach((s) => s.accept()));
+    await settle(() => element.setConfig({ ...config, entity: 'vacuum.other' }));
+    expect(fake.subscriptions.slice(0, 2).map((s) => s.unsubscribe.mock.calls.length)).toEqual([
+      1, 1,
+    ]);
+    expect(fake.subscriptions.slice(2).map((s) => s.message.entity_id)).toEqual([
+      'vacuum.other',
+      'vacuum.other',
+    ]);
+    expect(root.querySelector('.name')?.textContent).toBe('vacuum.other');
+  });
+
+  it('renders nothing until it has both a config and hass', async () => {
+    const element = document.createElement(CARD_TYPE) as RoborockDashboardCard;
+    await settle(() => document.body.append(element));
+    expect(element.hass).toBeNull();
+    await settle(() => element.setConfig(config));
+    expect(element.shadowRoot!.childNodes).toHaveLength(0);
+  });
+
+  it('has an editor form and a stub config', () => {
+    expect(RoborockDashboardCard.getConfigForm().schema[0].name).toBe('entity');
+    expect(RoborockDashboardCard.getStubConfig(fakeHass())).toEqual({ entity: VACUUM });
+  });
+});
