@@ -17,9 +17,45 @@ export function isFailedWash({ type, values }: TimelineEvent): boolean {
   return type === 'mop_wash_end' && values['531'] !== undefined && values['531'] !== 0;
 }
 
+/** The states from which the app calls a change to paused a pause. */
+const PAUSABLE_STATES = [5, 17, 18, 6, 15, 22, 25, 26, 33, 34, 35, 38, 39];
+
+export type StateStep = 'paused' | 'error' | 'remote_control' | 'tidy_up_mode' | 'low_battery';
+
+/** What a state change worth showing means; null for the others. */
+export function stateStep({ type, values }: TimelineEvent): StateStep | null {
+  if (type !== 'state_change') {
+    return null;
+  }
+  const from = values['111'];
+  switch (values['112']) {
+    case 10:
+      return PAUSABLE_STATES.includes(from) ? 'paused' : null;
+    case 12:
+      return 'error';
+    case 4:
+      return 'remote_control';
+    case 39:
+      return 'tidy_up_mode';
+    case 6:
+    case 26:
+      // On the way back while cleaning, with the battery (field 1) nearly empty.
+      return [5, 17, 18].includes(from) && values['1'] <= 15 ? 'low_battery' : null;
+    default:
+      return null;
+  }
+}
+
 /** A step that reports a problem. */
 export function isWarning(event: TimelineEvent): boolean {
-  return event.type === 'error' || event.type === 'segment_skipped' || isFailedWash(event);
+  const state = stateStep(event);
+  return (
+    event.type === 'error' ||
+    event.type === 'segment_skipped' ||
+    isFailedWash(event) ||
+    state === 'error' ||
+    state === 'low_battery'
+  );
 }
 
 function isBig({ type, values }: TimelineEvent): boolean {
@@ -44,15 +80,19 @@ function isSmall(event: TimelineEvent): boolean {
   switch (type) {
     case 'mop_wash_start':
     case 'dust_collection_start':
-    case 'mop_attach':
-    case 'mop_detach':
-    case 'mop_change_end':
     case 'parameter_set':
-    case 'carpet_mop_lift':
-    case 'carpet_chassis_lift':
     case 'segment_skipped':
     case 'error':
       return true;
+    case 'mop_attach':
+    case 'mop_detach':
+      return values['7'] === 1; // the start of the action
+    case 'mop_change_end':
+      return values['572'] > 0; // the new kind of mop
+    case 'carpet_mop_lift':
+      return values['451'] === 1; // onto the carpet; 0 is off it
+    case 'carpet_chassis_lift':
+      return values['461'] === 1;
     case 'mop_wash_end':
       return isFailedWash(event);
     case 'tidy_up':
@@ -62,7 +102,7 @@ function isSmall(event: TimelineEvent): boolean {
     case 'clean_resume':
       return [1, 2, 7, 16].includes(values['131']);
     case 'state_change':
-      return values['112'] === 10; // paused
+      return stateStep(event) !== null;
     case 'parameter_change':
       return values['221'] === 3 || values['221'] === 4;
     default:

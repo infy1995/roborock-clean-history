@@ -141,12 +141,29 @@ describe('step texts', () => {
   });
 
   it('tells a pause and the automatic suction changes apart', () => {
-    expect(label('state_change', { '112': 10 })).toBe('Paused');
-    expect(label('state_change', { '112': 10 }, pl)).toBe('Pauza');
+    expect(label('state_change', { '111': 18, '112': 10 })).toBe('Paused');
+    expect(label('state_change', { '111': 18, '112': 10 }, pl)).toBe('Pauza');
+    expect(label('state_change', { '111': 8, '112': 10 })).toBe('State change');
     expect(label('state_change', { '112': 6 })).toBe('State change');
     expect(label('parameter_change', { '221': 3 })).toBe('Deep cleaning around pet supplies');
     expect(label('parameter_change', { '221': 4 })).toBe('Suction lowered for Do Not Disturb');
     expect(label('parameter_change', { '221': 0 })).toBe('Parameters changed');
+  });
+
+  it('names the state changes worth showing', () => {
+    expect(label('state_change', { '112': 12 })).toBe('Robot error');
+    expect(label('state_change', { '112': 12, '311': 0 })).toBe('Robot error');
+    expect(label('state_change', { '112': 12, '311': 38 })).toBe('Check the clean water tank');
+    expect(label('state_change', { '112': 12, '311': 200 }, pl)).toBe('Błąd robota (200)');
+    expect(label('state_change', { '112': 4 })).toBe('Remote control');
+    expect(label('state_change', { '112': 4 }, pl)).toBe('Zdalne sterowanie');
+    expect(label('state_change', { '112': 39 })).toBe('Remote control to pick up items');
+    expect(label('state_change', { '112': 39 }, pl)).toBe(
+      'Zdalne sterowanie, żeby podnieść przedmioty',
+    );
+    const low = { '111': 5, '112': 26, '1': 14 };
+    expect(label('state_change', low)).toBe('Low battery, returning to charge');
+    expect(label('state_change', low, pl)).toBe('Słaba bateria, powrót na ładowanie');
   });
 
   it('uses the name of the type otherwise', () => {
@@ -160,14 +177,25 @@ describe('detail lines', () => {
   const detail = (type: string, values?: Record<string, number>, t = en) =>
     stepDetail(event(type, values), t);
 
-  it('names the confirmed mop wash and dust emptying modes', () => {
-    expect(detail('mop_wash_start', { '521': 2 })).toBe('Deep');
-    expect(detail('mop_wash_start', { '521': 10 }, pl)).toBe('Inteligentne');
-    expect(detail('mop_wash_start', { '521': 2 }, pl)).toBe('Głębokie');
+  it.each([
+    ['mop_wash_start', '521', 0, 'Light', 'Oszczędzanie wody'],
+    ['mop_wash_start', '521', 1, 'Balanced', 'Zrównoważone'],
+    ['mop_wash_start', '521', 2, 'Deep', 'Dogłębne'],
+    ['mop_wash_start', '521', 8, 'Super deep', 'Ultragłębokie'],
+    ['mop_wash_start', '521', 10, 'Smart', 'Inteligentne'],
+    ['dust_collection_start', '541', 0, 'Smart', 'Inteligentne'],
+    ['dust_collection_start', '541', 1, 'Light', 'Lekkie'],
+    ['dust_collection_start', '541', 2, 'Balanced', 'Zrównoważone'],
+    ['dust_collection_start', '541', 3, 'Turbo', 'Turbo'],
+    ['dust_collection_start', '541', 4, 'Max', 'Maks.'],
+  ])('names the mode of %s, field %s = %i', (type, field, code, english, polish) => {
+    expect(detail(type, { [field]: code })).toBe(english);
+    expect(detail(type, { [field]: code }, pl)).toBe(polish);
+  });
+
+  it('shows other modes as their number', () => {
     expect(detail('mop_wash_start', { '521': 3 })).toBe('3');
     expect(detail('mop_wash_start')).toBeNull();
-    expect(detail('dust_collection_start', { '541': 4 })).toBe('Max');
-    expect(detail('dust_collection_start', { '541': 4 }, pl)).toBe('Maks.');
     expect(detail('dust_collection_start', { '541': 9 })).toBe('9');
     expect(detail('dust_collection_start')).toBeNull();
   });

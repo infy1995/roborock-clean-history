@@ -4,7 +4,7 @@ import type { TimelineEvent } from '../data/types';
 import { hasMessage, type Translate } from '../i18n';
 // The names of python-roborock's `RoborockErrorCode`, keyed by code.
 import errorCodes from './error_codes.json';
-import { isFailedWash } from './steps';
+import { isFailedWash, stateStep } from './steps';
 import { DASH } from './values';
 
 const ERROR_NAMES: Record<string, string> = errorCodes;
@@ -52,6 +52,14 @@ export function eventLabel(
     case 'error':
       if (values['311']) return errorName(values['311'], t);
       break;
+    case 'state_change': {
+      const state = stateStep(event);
+      if (state === 'error') {
+        return values['311'] ? errorName(values['311'], t) : t('event.error');
+      }
+      if (state !== null) return t(`step.${state}`);
+      break;
+    }
     case 'mop_wash_end':
       if (isFailedWash(event)) {
         const code = values['531'];
@@ -59,9 +67,6 @@ export function eventLabel(
         const reason = hasMessage(key) ? t(key) : t('format.code', { code });
         return t('step.mop_wash_failed', { reason });
       }
-      break;
-    case 'state_change':
-      if (values['112'] === 10) return t('step.paused');
       break;
     case 'parameter_change':
       if (values['221'] === 3) return t('step.pet_deep_clean');

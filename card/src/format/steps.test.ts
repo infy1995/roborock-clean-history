@@ -22,12 +22,12 @@ const BIG: [string, Record<string, number>][] = [
 const SMALL: [string, Record<string, number>][] = [
   ['mop_wash_start', {}],
   ['dust_collection_start', {}],
-  ['mop_attach', {}],
-  ['mop_detach', {}],
-  ['mop_change_end', {}],
+  ['mop_attach', { '7': 1 }],
+  ['mop_detach', { '7': 1 }],
+  ['mop_change_end', { '572': 1 }],
   ['parameter_set', {}],
-  ['carpet_mop_lift', {}],
-  ['carpet_chassis_lift', {}],
+  ['carpet_mop_lift', { '451': 1 }],
+  ['carpet_chassis_lift', { '461': 1 }],
   ['segment_skipped', {}],
   ['tidy_up', { '641': 2 }],
   ['object_move', { '651': 2 }],
@@ -36,7 +36,16 @@ const SMALL: [string, Record<string, number>][] = [
   ['clean_resume', { '131': 2 }],
   ['clean_resume', { '131': 7 }],
   ['clean_resume', { '131': 16 }],
-  ['state_change', { '112': 10 }],
+  ...[5, 17, 18, 6, 15, 22, 25, 26, 33, 34, 35, 38, 39].map(
+    (old): [string, Record<string, number>] => ['state_change', { '111': old, '112': 10 }],
+  ),
+  ['state_change', { '112': 12 }],
+  ['state_change', { '112': 12, '311': 38 }],
+  ['state_change', { '112': 4 }],
+  ['state_change', { '112': 39 }],
+  ['state_change', { '111': 5, '112': 6, '1': 15 }],
+  ['state_change', { '111': 17, '112': 26, '1': 10 }],
+  ['state_change', { '111': 18, '112': 6, '1': 0 }],
   ['parameter_change', { '221': 3 }],
   ['parameter_change', { '221': 4 }],
   ['mop_wash_end', { '531': 10 }],
@@ -62,8 +71,25 @@ const HIDDEN: [string, Record<string, number>][] = [
   ['object_move', { '651': 1 }],
   ['clean_resume', {}],
   ['clean_resume', { '131': 14 }],
+  ['mop_attach', {}],
+  ['mop_attach', { '7': 2 }],
+  ['mop_detach', {}],
+  ['mop_detach', { '7': 2 }],
+  ['mop_change_end', {}],
+  ['mop_change_end', { '572': 0 }],
+  ['carpet_mop_lift', {}],
+  ['carpet_mop_lift', { '451': 0 }],
+  ['carpet_mop_lift', { '461': 1 }],
+  ['carpet_chassis_lift', {}],
+  ['carpet_chassis_lift', { '461': 0 }],
+  ['carpet_chassis_lift', { '451': 1 }],
   ['state_change', {}],
   ['state_change', { '112': 18 }],
+  ['state_change', { '112': 10 }],
+  ['state_change', { '111': 8, '112': 10 }],
+  ['state_change', { '111': 5, '112': 6 }],
+  ['state_change', { '111': 5, '112': 6, '1': 16 }],
+  ['state_change', { '111': 8, '112': 26, '1': 10 }],
   ['parameter_change', {}],
   ['parameter_change', { '221': 0 }],
   ['parameter_change', { '222': 4 }],
@@ -98,11 +124,11 @@ describe('groupSteps', () => {
   });
 
   it('keeps the order of the robot, oldest first', () => {
-    const attach = event('mop_attach');
+    const attach = event('mop_attach', { '7': 1 });
     const start = event('clean_start', { '252': 3 });
     const wash = event('mop_wash_start');
     const room = event('segment_clean_start', { '2': 16 });
-    const pause = event('state_change', { '112': 10 });
+    const pause = event('state_change', { '111': 18, '112': 10 });
     const resume = event('clean_resume', { '131': 2 });
     const end = event('task_end');
     const events = [attach, start, wash, event('segment_enter'), room, pause, resume, end];
@@ -138,6 +164,15 @@ describe('groupSteps', () => {
 });
 
 describe('isWarning', () => {
+  it('marks a robot error and the return with a low battery', () => {
+    expect(isWarning(event('state_change', { '112': 12 }))).toBe(true);
+    expect(isWarning(event('state_change', { '111': 5, '112': 6, '1': 15 }))).toBe(true);
+    expect(isWarning(event('state_change', { '111': 5, '112': 6, '1': 50 }))).toBe(false);
+    expect(isWarning(event('state_change', { '111': 5, '112': 10 }))).toBe(false);
+    expect(isWarning(event('state_change', { '112': 4 }))).toBe(false);
+    expect(isWarning(event('state_change', { '112': 39 }))).toBe(false);
+  });
+
   it('marks errors, failed mop washes and skipped rooms', () => {
     expect(isWarning(event('error'))).toBe(true);
     expect(isWarning(event('mop_wash_end', { '531': 10 }))).toBe(true);
